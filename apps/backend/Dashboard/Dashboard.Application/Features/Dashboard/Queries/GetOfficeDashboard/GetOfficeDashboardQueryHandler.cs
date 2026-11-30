@@ -65,13 +65,11 @@ public class GetOfficeDashboardQueryHandler(
                 && x.FiscalYearId == fiscalYearId
                 && x.KPIAssignments.Any(a => a.OfficeId == officeId));
 
-        var kpis = await unitOfWork.FYActiveKPIRepository.ToListAsync(
-            baseQuery.Select(k => new { k.CreatedAt }),
-            cancellationToken);
-
-        var total = kpis.Count;
-        var thisMonth = kpis.Count(x => x.CreatedAt >= currentMonthStart);
-        var lastMonth = kpis.Count(x => x.CreatedAt >= previousMonthStart && x.CreatedAt <= previousMonthEnd);
+        var total = await unitOfWork.FYActiveKPIRepository.CountAsync(baseQuery, cancellationToken);
+        var thisMonth = await unitOfWork.FYActiveKPIRepository.CountAsync(
+            baseQuery.Where(x => x.CreatedAt >= currentMonthStart), cancellationToken);
+        var lastMonth = await unitOfWork.FYActiveKPIRepository.CountAsync(
+            baseQuery.Where(x => x.CreatedAt >= previousMonthStart && x.CreatedAt <= previousMonthEnd), cancellationToken);
         var change = lastMonth > 0 ? ((thisMonth - lastMonth) / (decimal)lastMonth) * 100m : 0m;
 
         return new KPIStatistics
@@ -85,19 +83,16 @@ public class GetOfficeDashboardQueryHandler(
     private async Task<OPCRStatistics> GetOPCRStatisticsAsync(
         Guid fiscalYearId, Guid officeId, CancellationToken cancellationToken)
     {
-        var statuses = await unitOfWork.OPCRRepository.ToListAsync(
-            unitOfWork.OPCRRepository.Query()
-                .Where(x => !x.IsDeleted && x.FiscalYearId == fiscalYearId && x.OfficeId == officeId)
-                .Select(x => x.CommitmentStatus),
-            cancellationToken);
+        var opcrQuery = unitOfWork.OPCRRepository.Query()
+            .Where(x => !x.IsDeleted && x.FiscalYearId == fiscalYearId && x.OfficeId == officeId);
 
-        var total = statuses.Count;
-        var submitted = statuses.Count(s =>
-            s.Equals("Submitted", StringComparison.OrdinalIgnoreCase) ||
-            s.Equals("Approved", StringComparison.OrdinalIgnoreCase));
-        var pending = statuses.Count(s =>
-            s.Equals("Draft", StringComparison.OrdinalIgnoreCase) ||
-            s.Equals("Returned", StringComparison.OrdinalIgnoreCase));
+        var total = await unitOfWork.OPCRRepository.CountAsync(opcrQuery, cancellationToken);
+        var submitted = await unitOfWork.OPCRRepository.CountAsync(
+            opcrQuery.Where(x => x.CommitmentStatus.ToLower() == "submitted" || x.CommitmentStatus.ToLower() == "approved"),
+            cancellationToken);
+        var pending = await unitOfWork.OPCRRepository.CountAsync(
+            opcrQuery.Where(x => x.CommitmentStatus.ToLower() == "draft" || x.CommitmentStatus.ToLower() == "returned"),
+            cancellationToken);
 
         return new OPCRStatistics
         {
@@ -112,30 +107,27 @@ public class GetOfficeDashboardQueryHandler(
         Guid fiscalYearId, Guid officeId, CancellationToken cancellationToken)
     {
         // 1. Check SubOfficeCeiling first
-        var subCeilings = await unitOfWork.SubOfficeCeilingRepository.ToListAsync(
+        var totalPlannedCeiling = await unitOfWork.SubOfficeCeilingRepository.SumAsync(
             unitOfWork.SubOfficeCeilingRepository.Query()
                 .Where(s => !s.IsDeleted && s.FiscalYearId == fiscalYearId && s.SubOfficeId == officeId)
                 .Select(s => s.PSAmount + s.MOOEAmount + s.COAmount),
             cancellationToken);
-        var totalPlannedCeiling = subCeilings.Sum();
 
         // 2. Check OfficeCeiling if no SubOfficeCeiling
         if (totalPlannedCeiling == 0)
         {
-            var officeCeilings = await unitOfWork.OfficeCeilingRepository.ToListAsync(
+            totalPlannedCeiling = await unitOfWork.OfficeCeilingRepository.SumAsync(
                 unitOfWork.OfficeCeilingRepository.Query()
                     .Where(c => !c.IsDeleted && c.FiscalYearId == fiscalYearId && c.OfficeId == officeId)
                     .Select(c => c.PSAmount + c.MOOEAmount + c.COAmount),
                 cancellationToken);
-            totalPlannedCeiling = officeCeilings.Sum();
         }
 
-        var details = await unitOfWork.LineItemBudgetDetailRepository.ToListAsync(
+        var totalProgrammed = await unitOfWork.LineItemBudgetDetailRepository.SumAsync(
             unitOfWork.LineItemBudgetDetailRepository.Query()
                 .Where(d => !d.IsDeleted && d.LineItemBudget.FiscalYearId == fiscalYearId && !d.LineItemBudget.IsDeleted && d.LineItemBudget.OfficeId == officeId)
                 .Select(d => d.Budget),
             cancellationToken);
-        var totalProgrammed = details.Sum();
 
         var pct = totalPlannedCeiling > 0
             ? Math.Round((totalProgrammed / totalPlannedCeiling) * 100m, 2)

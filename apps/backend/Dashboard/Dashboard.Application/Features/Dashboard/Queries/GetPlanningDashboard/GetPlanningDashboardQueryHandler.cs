@@ -56,13 +56,11 @@ public class GetPlanningDashboardQueryHandler(IUnitOfWork unitOfWork)
         if (scopedOfficeIds != null)
             baseQuery = baseQuery.Where(k => k.KPIAssignments.Any(a => scopedOfficeIds.Contains(a.OfficeId)));
 
-        var kpis = await unitOfWork.FYActiveKPIRepository.ToListAsync(
-            baseQuery.Select(k => new { k.CreatedAt }),
-            cancellationToken);
-
-        var totalKPIs = kpis.Count;
-        var thisMonthKPIs = kpis.Count(k => k.CreatedAt >= currentMonthStart);
-        var lastMonthKPIs = kpis.Count(k => k.CreatedAt >= previousMonthStart && k.CreatedAt <= previousMonthEnd);
+        var totalKPIs = await unitOfWork.FYActiveKPIRepository.CountAsync(baseQuery, cancellationToken);
+        var thisMonthKPIs = await unitOfWork.FYActiveKPIRepository.CountAsync(
+            baseQuery.Where(k => k.CreatedAt >= currentMonthStart), cancellationToken);
+        var lastMonthKPIs = await unitOfWork.FYActiveKPIRepository.CountAsync(
+            baseQuery.Where(k => k.CreatedAt >= previousMonthStart && k.CreatedAt <= previousMonthEnd), cancellationToken);
 
         var monthOverMonthChange = lastMonthKPIs > 0
             ? ((thisMonthKPIs - lastMonthKPIs) / (decimal)lastMonthKPIs) * 100m
@@ -83,22 +81,19 @@ public class GetPlanningDashboardQueryHandler(IUnitOfWork unitOfWork)
     {
         var scopedOfficeIds = await GetScopedOfficeIdsAsync(organizationId, cancellationToken);
 
-        var opcrs = await unitOfWork.OPCRRepository.ToListAsync(
-            unitOfWork.OPCRRepository.Query()
-                .Where(o => o.FiscalYearId == fiscalYearId && !o.IsDeleted)
-                .Where(o => scopedOfficeIds == null || scopedOfficeIds.Contains(o.OfficeId))
-                .Select(o => o.CommitmentStatus),
+        var opcrQuery = unitOfWork.OPCRRepository.Query()
+            .Where(o => o.FiscalYearId == fiscalYearId && !o.IsDeleted)
+            .Where(o => scopedOfficeIds == null || scopedOfficeIds.Contains(o.OfficeId));
+
+        var totalOPCRs = await unitOfWork.OPCRRepository.CountAsync(opcrQuery, cancellationToken);
+
+        var submittedOPCRs = await unitOfWork.OPCRRepository.CountAsync(
+            opcrQuery.Where(o => o.CommitmentStatus.ToLower() == "submitted" || o.CommitmentStatus.ToLower() == "approved"),
             cancellationToken);
 
-        var totalOPCRs = opcrs.Count;
-
-        var submittedOPCRs = opcrs.Count(s =>
-            s.Equals("Submitted", StringComparison.OrdinalIgnoreCase) ||
-            s.Equals("Approved", StringComparison.OrdinalIgnoreCase));
-
-        var pendingOPCRs = opcrs.Count(s =>
-            s.Equals("Draft", StringComparison.OrdinalIgnoreCase) ||
-            s.Equals("Returned", StringComparison.OrdinalIgnoreCase));
+        var pendingOPCRs = await unitOfWork.OPCRRepository.CountAsync(
+            opcrQuery.Where(o => o.CommitmentStatus.ToLower() == "draft" || o.CommitmentStatus.ToLower() == "returned"),
+            cancellationToken);
 
         var submittedPercentage = totalOPCRs > 0
             ? (submittedOPCRs / (decimal)totalOPCRs) * 100m
@@ -125,42 +120,38 @@ public class GetPlanningDashboardQueryHandler(IUnitOfWork unitOfWork)
         if (organizationId == null)
         {
             // Global Agency View: Use AgencyMasterBudget (GAA total)
-            var agencyBudgets = await unitOfWork.AgencyMasterBudgetRepository.ToListAsync(
+            totalPlannedCeiling = await unitOfWork.AgencyMasterBudgetRepository.SumAsync(
                 unitOfWork.AgencyMasterBudgetRepository.Query()
                     .Where(b => !b.IsDeleted && b.FiscalYearId == fiscalYearId)
                     .Select(b => b.PSAmount + b.MOOEAmount + b.COAmount),
                 cancellationToken);
-            totalPlannedCeiling = agencyBudgets.Sum();
 
             if (totalPlannedCeiling == 0)
             {
                 // Fallback to top-level OfficeCeilings
-                var officeCeilings = await unitOfWork.OfficeCeilingRepository.ToListAsync(
+                totalPlannedCeiling = await unitOfWork.OfficeCeilingRepository.SumAsync(
                     unitOfWork.OfficeCeilingRepository.Query()
                         .Where(c => !c.IsDeleted && c.FiscalYearId == fiscalYearId)
                         .Select(c => c.PSAmount + c.MOOEAmount + c.COAmount),
                     cancellationToken);
-                totalPlannedCeiling = officeCeilings.Sum();
             }
         }
         else if (scopedOfficeIds != null)
         {
             // Scoped View: Check SubOfficeCeilings first, then OfficeCeilings
-            var subCeilings = await unitOfWork.SubOfficeCeilingRepository.ToListAsync(
+            totalPlannedCeiling = await unitOfWork.SubOfficeCeilingRepository.SumAsync(
                 unitOfWork.SubOfficeCeilingRepository.Query()
                     .Where(s => !s.IsDeleted && s.FiscalYearId == fiscalYearId && scopedOfficeIds.Contains(s.SubOfficeId))
                     .Select(s => s.PSAmount + s.MOOEAmount + s.COAmount),
                 cancellationToken);
-            totalPlannedCeiling = subCeilings.Sum();
 
             if (totalPlannedCeiling == 0)
             {
-                var officeCeilings = await unitOfWork.OfficeCeilingRepository.ToListAsync(
+                totalPlannedCeiling = await unitOfWork.OfficeCeilingRepository.SumAsync(
                     unitOfWork.OfficeCeilingRepository.Query()
                         .Where(c => !c.IsDeleted && c.FiscalYearId == fiscalYearId && scopedOfficeIds.Contains(c.OfficeId))
                         .Select(c => c.PSAmount + c.MOOEAmount + c.COAmount),
                     cancellationToken);
-                totalPlannedCeiling = officeCeilings.Sum();
             }
         }
 
@@ -170,11 +161,9 @@ public class GetPlanningDashboardQueryHandler(IUnitOfWork unitOfWork)
         if (scopedOfficeIds != null)
             programmedQuery = programmedQuery.Where(d => d.LineItemBudget.OfficeId.HasValue && scopedOfficeIds.Contains(d.LineItemBudget.OfficeId.Value));
 
-        var details = await unitOfWork.LineItemBudgetDetailRepository.ToListAsync(
+        var totalProgrammed = await unitOfWork.LineItemBudgetDetailRepository.SumAsync(
             programmedQuery.Select(d => d.Budget),
             cancellationToken);
-
-        var totalProgrammed = details.Sum();
 
         var utilizationPercentage = totalPlannedCeiling > 0
             ? Math.Round((totalProgrammed / totalPlannedCeiling) * 100m, 2)

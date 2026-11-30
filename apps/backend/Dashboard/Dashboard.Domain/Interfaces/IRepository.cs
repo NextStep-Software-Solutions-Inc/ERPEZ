@@ -16,6 +16,10 @@ public interface IRepository<T> where T : BaseEntity
 
     Task<List<TResult>> ToListAsync<TResult>(IQueryable<TResult> query, CancellationToken cancellationToken = default);
 
+    Task<int> CountAsync<TResult>(IQueryable<TResult> query, CancellationToken cancellationToken = default);
+
+    Task<decimal> SumAsync(IQueryable<decimal> query, CancellationToken cancellationToken = default);
+
     Task<TEntity?> GetSingleAsync<TEntity>(IQueryable<TEntity> query, CancellationToken cancellationToken = default);
 
     Task<TEntity?> GetFirstAsync<TEntity>(IQueryable<TEntity> query, CancellationToken cancellationToken = default);

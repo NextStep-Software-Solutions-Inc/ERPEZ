@@ -103,6 +103,16 @@ public class Repository<T>(ApplicationDbContext context, ISieveProcessor sievePr
         return context.Set<T>().IgnoreQueryFilters();
     }
 
+    public async Task<int> CountAsync<TResult>(IQueryable<TResult> query, CancellationToken cancellationToken = default)
+    {
+        return await query.CountAsync(cancellationToken);
+    }
+
+    public async Task<decimal> SumAsync(IQueryable<decimal> query, CancellationToken cancellationToken = default)
+    {
+        return await query.SumAsync(cancellationToken);
+    }
+
     public async Task<List<TResult>> ToListAsync<TResult>(IQueryable<TResult> query, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
