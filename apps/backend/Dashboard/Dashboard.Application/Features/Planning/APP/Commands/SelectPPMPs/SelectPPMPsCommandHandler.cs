@@ -16,6 +16,9 @@ public class SelectPPMPsCommandHandler(IUnitOfWork unitOfWork)
         var app = await unitOfWork.APPRepository.GetAPPWithDetailsAsync(request.APPId, cancellationToken)
             ?? throw new NotFoundException("APP not found.");
 
+        if (app.Status == StatusEnum.Approved)
+            throw new ValidationException("Cannot add PPMPs to an approved APP.");
+
         // Batch validation: Load all requested PPMPs in one query via repository abstraction
         var ppmpIds = request.PPMPIds;
         var existingPpmps = await unitOfWork.PPMPRepository.FindAllAsync(

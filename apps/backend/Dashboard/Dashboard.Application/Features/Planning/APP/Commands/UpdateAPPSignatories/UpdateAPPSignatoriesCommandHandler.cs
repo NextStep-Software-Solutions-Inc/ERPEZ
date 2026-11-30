@@ -14,6 +14,9 @@ public class UpdateAPPSignatoriesCommandHandler(IUnitOfWork unitOfWork)
         var app = await unitOfWork.APPRepository.GetAPPWithDetailsAsync(request.APPId, cancellationToken)
             ?? throw new NotFoundException("APP not found.");
 
+        if (app.Status == Domain.Enums.StatusEnum.Approved)
+            throw new ValidationException("Cannot update signatories of an approved APP.");
+
         // Load and remove existing signatory assignments for this APP version, including soft-deleted ones
         var existingSignatoriesQuery = unitOfWork.APPSignatoryRepository.Query(s => s.APPId == request.APPId, ignoreQueryFilters: true);
         var existingSignatories = await unitOfWork.APPSignatoryRepository.ToListAsync(existingSignatoriesQuery, cancellationToken);

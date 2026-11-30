@@ -14,8 +14,11 @@ public class RemovePPMPsCommandHandler(IUnitOfWork unitOfWork)
     public async Task<ApiResponse<Unit>> Handle(RemovePPMPsCommand request, CancellationToken cancellationToken)
     {
         // Validate APP exists
-        _ = await unitOfWork.APPRepository.GetByIdAsync(request.APPId, cancellationToken)
+        var app = await unitOfWork.APPRepository.GetByIdAsync(request.APPId, cancellationToken)
             ?? throw new NotFoundException("APP not found.");
+
+        if (app.Status == Domain.Enums.StatusEnum.Approved)
+            throw new ValidationException("Cannot remove PPMPs from an approved APP.");
 
         var ppmpIds = request.PPMPIds;
 

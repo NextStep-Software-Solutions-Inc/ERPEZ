@@ -15,6 +15,15 @@ public class UpdatePPMPItemCommandHandler(IUnitOfWork unitOfWork)
         if (ppmpItem == null)
             throw new NotFoundException("PPMP Item not found.");
 
+        var currentExpenditure = await unitOfWork.PPMPExpenditureItemRepository.GetByIdAsync(
+            ppmpItem.PPMPExpenditureItemId, cancellationToken);
+        if (currentExpenditure != null)
+        {
+            var parentPpmp = await unitOfWork.PPMPRepository.GetByIdAsync(currentExpenditure.PPMPId, cancellationToken);
+            if (parentPpmp != null && parentPpmp.Status is Domain.Enums.StatusEnum.Submitted or Domain.Enums.StatusEnum.Approved or Domain.Enums.StatusEnum.ForApproval)
+                throw new BadRequestException($"Cannot update items when PPMP status is {parentPpmp.Status}.");
+        }
+
         // Validate PPMP Expenditure Item exists if provided
         if (request.PPMPExpenditureItemId.HasValue)
         {

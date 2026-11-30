@@ -14,6 +14,11 @@ public class UpdateBACLineItemsCommandHandler(IUnitOfWork unitOfWork)
         var app = await unitOfWork.APPRepository.GetByIdAsync(request.AppId, cancellationToken)
             ?? throw new NotFoundException("APP not found.");
 
+        if (app.Status == Domain.Enums.StatusEnum.Approved)
+        {
+            throw new ConflictException("Cannot update BAC line items because the APP is already approved.");
+        }
+
         var isFinalStr = app.IsFinal?.Trim().ToLowerInvariant();
         if (isFinalStr == "true" || isFinalStr == "final")
         {

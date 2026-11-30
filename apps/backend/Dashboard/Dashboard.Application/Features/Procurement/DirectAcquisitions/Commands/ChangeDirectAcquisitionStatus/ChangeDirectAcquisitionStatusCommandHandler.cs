@@ -17,6 +17,17 @@ public class ChangeDirectAcquisitionStatusCommandHandler(IUnitOfWork unitOfWork)
             return ApiResponse<Unit>.Fail("Direct Acquisition record not found.");
         }
 
+        if (!Enum.IsDefined(command.Status))
+        {
+            return ApiResponse<Unit>.Fail($"Invalid Direct Acquisition status '{command.Status}'.");
+        }
+
+        if (da.Status == Domain.Enums.DirectAcquisitionStatusEnum.APPROVED &&
+            command.Status != Domain.Enums.DirectAcquisitionStatusEnum.APPROVED)
+        {
+            return ApiResponse<Unit>.Fail("Cannot change the status of an approved Direct Acquisition.");
+        }
+
         da.Status = command.Status;
         unitOfWork.DirectAcquisitionRepository.Update(da);
 

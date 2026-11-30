@@ -11,6 +11,9 @@ public class DeleteOPCRCommandHandler(IUnitOfWork unitOfWork) : IRequestHandler<
     {
         var opcr = await unitOfWork.OPCRRepository.GetByIdAsync(request.Id, cancellationToken: cancellationToken) ?? throw new NotFoundException("OPCR not found.");
 
+        if (opcr.CommitmentStatus.Equals("Approved", StringComparison.OrdinalIgnoreCase))
+            throw new ValidationException("Cannot delete an approved OPCR.");
+
         unitOfWork.OPCRRepository.Remove(opcr);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
