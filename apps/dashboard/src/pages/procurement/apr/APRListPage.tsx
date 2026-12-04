@@ -1,80 +1,89 @@
 /**
  * APR List Page Component
- * Main page for viewing and managing APRs
+ * Main page for viewing and managing APRs with live backend API data
  */
 
-import { useMemo } from 'react'
+import { useMemo, useState, useCallback } from 'react'
 import { useNavigate } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAtom } from 'jotai'
-import { createQueryHookFromTemplate } from 'erpez-shared-lib'
 import {
   createAPRDialogOpenAtom,
   aprListFilterAtom,
 } from '@/features/procurement/apr/atoms'
-import { getAPRsRequest } from '@/features/procurement/apr/handlers'
+import { useAPRs, useDeleteAPRMutation } from '@/features/procurement/apr/handlers/hooks'
+import { invalidateAPRQueries } from '@/features/procurement/apr/utils/invalidateAPRQueries'
+import { matchesAPRStatus } from '@/features/procurement/apr/utils'
 import { getAPRsTableColumns } from '@/features/procurement/apr/tables/APRsTableColumns'
 import { APRsTableToolbar } from '@/features/procurement/apr/tables/APRsTableToolbar'
 import { CreateAPRDialog, AddAgencyAPPDialog } from '@/features/procurement/apr/dialogs'
-import { mockAPRList } from '@/features/procurement/apr/mocks'
-import type { APRMaster } from '@/features/procurement/apr/types'
+import type { APRListItemDto } from '@/features/procurement/apr/types'
 import { TemplateTable } from '@/components/TemplateTable'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { AlertCircle, ClipboardList } from 'lucide-react'
-
-const useAPRs = createQueryHookFromTemplate(getAPRsRequest)
+import { AlertCircle, ClipboardList, Loader2 } from 'lucide-react'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 
 export function APRListPage() {
   const navigate = useNavigate()
-  const [, setCreateDialogOpen] = useAtom(createAPRDialogOpenAtom)
+  const [, setCreateAPRDialogOpen] = useAtom(createAPRDialogOpenAtom)
   const [filter, setFilter] = useAtom(aprListFilterAtom)
+  const [aprToDelete, setAprToDelete] = useState<APRListItemDto | null>(null)
 
-  // Fetch APRs - fallback to mock data if API not available
-  const { data, isLoading, error } = useAPRs({
-    pathParams: {},
-    queryParams: {},
-  })
+  // Fetch APRs from real backend database
+  const { data: responseData, isLoading, error, refetch } = useAPRs({
+    queryParams: {
+      PageNumber: 1,
+      PageSize: 50,
+    },
+  } as any)
 
-  // Parse nested response structure: APIResponse<APRListResponse>
-  // --- Structure ---
-  // Outer: APIResponse wrapper { data, succeeded, errors }
-  // Inner: APRListResponse { data: APRMaster[], total, page, pageSize }
-  // Access: data.data = APRListResponse, then data.data.data = APRMaster[]
-  const responseData = data?.data
-  // TODO: Replace with API data once backend is ready
-  // const aprList = (responseData?.data as APRMaster[] | undefined) ?? mockAPRList
-  const aprList = mockAPRList
+  const { mutateAsync: deleteAPR, isPending: isDeleting } = useDeleteAPRMutation()
+
+  // Extract items array from PaginatedApiResponse
+  const aprList: APRListItemDto[] = useMemo(() => {
+    if (!responseData) return []
+    if (Array.isArray(responseData)) return responseData
+    if (Array.isArray((responseData as any).data)) return (responseData as any).data
+    if (Array.isArray((responseData as any).items)) return (responseData as any).items
+    return []
+  }, [responseData])
 
   const searchTerm = filter.searchTerm
   const statusFilter = filter.status
   const fiscalYearFilter = filter.fiscalYear
 
   /**
-   * Apply filters to APR list
-   * Filters by: search term (aprNumber, description, agencyControlNumber)
-   *            status (if not 'all')
-   *            fiscal year
+   * Apply client-side filters to live APR list
    */
   const filteredAprList = useMemo(() => {
     return aprList.filter((apr) => {
       // Search term filter (case-insensitive)
       if (searchTerm.trim()) {
         const lowerSearch = searchTerm.toLowerCase()
-        const matchesSearch =
-          apr.aprNumber.toLowerCase().includes(lowerSearch) ||
-          apr.description.toLowerCase().includes(lowerSearch) ||
-          apr.agencyControlNumber.toLowerCase().includes(lowerSearch)
-
-        if (!matchesSearch) return false
+        const aprNum = (apr.aprNumber || '').toLowerCase()
+        const office = (apr.officeName || '').toLowerCase()
+        if (!aprNum.includes(lowerSearch) && !office.includes(lowerSearch)) {
+          return false
+        }
       }
 
       // Status filter
-      if (statusFilter !== 'all' && apr.status !== statusFilter) {
+      if (!matchesAPRStatus(apr.status, statusFilter)) {
         return false
       }
 
       // Fiscal year filter
-      if (apr.fiscalYear !== fiscalYearFilter) {
+      if (fiscalYearFilter && apr.fiscalYear && Number(apr.fiscalYear) !== Number(fiscalYearFilter)) {
         return false
       }
 
@@ -83,39 +92,64 @@ export function APRListPage() {
   }, [aprList, searchTerm, statusFilter, fiscalYearFilter])
 
   const handleCreateClick = () => {
-    setCreateDialogOpen(true)
+    setCreateAPRDialogOpen(true)
   }
 
-  const handleViewAPR = (apr: APRMaster) => {
+  const handleViewAPR = useCallback((apr: any) => {
     navigate({
       to: '/v2/agency-purchase-requests-apr/$aprId',
       params: { aprId: apr.id },
     })
+  }, [navigate])
+
+  const handleDeleteClick = useCallback((apr: APRListItemDto) => {
+    setAprToDelete(apr)
+  }, [])
+
+  const queryClient = useQueryClient()
+
+  const handleConfirmDelete = async () => {
+    if (!aprToDelete) return
+    try {
+      await deleteAPR({
+        pathParams: { aprId: aprToDelete.id },
+      } as any)
+      invalidateAPRQueries(queryClient)
+      setAprToDelete(null)
+      refetch()
+    } catch {
+      // Global API interceptor displays the error toast
+    }
   }
 
-  const handleDeleteAPR = (apr: APRMaster) => {
-    console.log('Delete APR:', apr.id)
-  }
-
-  const columns = getAPRsTableColumns({
-    onView: handleViewAPR,
-    onDelete: handleDeleteAPR,
-  })
+  const columns = useMemo(
+    () =>
+      getAPRsTableColumns({
+        onView: handleViewAPR,
+        onDelete: handleDeleteClick,
+      }),
+    [handleViewAPR, handleDeleteClick]
+  )
 
   return (
     <div className="w-full space-y-6 pb-10">
       {/* Header Card */}
-      <Card className="bg-gradient-to-r from-primary/10 to-primary/5 border-primary/20">
-        <CardHeader>
+      <Card className="rounded-xl bg-gradient-to-r from-primary/10 via-primary/5 to-transparent border-primary/20 dark:from-primary/20 dark:via-primary/10 dark:to-card dark:border-primary/30 shadow-xs">
+        <CardHeader className="border-b-0 p-6">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div className="space-y-1">
-              <CardTitle className="text-3xl">Agency Purchase Requests (APR)</CardTitle>
-              <CardDescription className="text-base">
+              <CardTitle className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                Agency Purchase Requests (APR)
+              </CardTitle>
+              <CardDescription className="text-sm sm:text-base text-muted-foreground">
                 Manage all APRs and track procurement requests to PS-DBM
               </CardDescription>
             </div>
             <div className="flex items-center gap-2">
-              <Badge variant="outline" className="h-fit px-3 py-1 font-semibold">
+              <Badge
+                variant="outline"
+                className="h-fit px-3 py-1 font-semibold bg-background/80 text-primary border-primary/30 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-400/35"
+              >
                 <ClipboardList className="h-3.5 w-3.5 mr-1.5" /> APR
               </Badge>
             </div>
@@ -123,7 +157,7 @@ export function APRListPage() {
         </CardHeader>
       </Card>
 
-      <div className="space-y-4 bg-gray-50 rounded-lg p-4">
+      <div className="space-y-4 bg-card text-card-foreground rounded-xl border border-border p-5 shadow-xs">
         {/* Toolbar */}
         {<APRsTableToolbar
           searchTerm={searchTerm}
@@ -143,61 +177,83 @@ export function APRListPage() {
 
         {/* Error State */}
         {error && (
-          <Card className="border-red-200 bg-red-50">
-            <CardContent className="pt-6 flex items-center gap-2 text-red-800">
-              <AlertCircle className="h-5 w-5 flex-shrink-0" />
-              <div>
-                <p className="font-medium">Failed to load APRs</p>
-                <p className="text-sm">An error occurred while fetching APRs</p>
+          <Card className="border-red-200 bg-red-50 dark:border-red-500/30 dark:bg-red-950/30">
+            <CardContent className="p-5 flex items-center justify-between gap-2 text-red-800 dark:text-red-200">
+              <div className="flex items-center gap-3">
+                <AlertCircle className="h-5 w-5 flex-shrink-0 text-red-600 dark:text-red-400" />
+                <div>
+                  <p className="font-semibold">Failed to load APRs</p>
+                  <p className="text-sm text-red-700 dark:text-red-300/90">
+                    {String((error as any)?.message || 'An error occurred while fetching APRs from server')}
+                  </p>
+                </div>
               </div>
+              <button
+                onClick={() => refetch()}
+                className="px-3 py-1.5 bg-red-100 hover:bg-red-200 dark:bg-red-500/20 dark:hover:bg-red-500/30 text-red-800 dark:text-red-200 text-xs font-semibold rounded-md border border-red-300 dark:border-red-500/40 transition-colors cursor-pointer"
+              >
+                Retry
+              </button>
             </CardContent>
           </Card>
         )}
 
         {/* Loading State */}
         {isLoading && (
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center justify-center gap-2 text-gray-500">
-                <div className="h-4 w-4 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
-                Loading APRs...
-              </div>
-            </CardContent>
-          </Card>
+          <div className="flex items-center justify-center gap-2 text-muted-foreground py-12 rounded-xl border border-border bg-slate-50/50 dark:bg-slate-900/40">
+            <Loader2 className="h-6 w-6 animate-spin text-primary" />
+            <span className="text-sm font-medium">Fetching live APRs from database...</span>
+          </div>
         )}
 
-        {/* Table */}
+        {/* Live Table */}
         {!isLoading && filteredAprList && filteredAprList.length > 0 && (
-          <Card>
-            <CardContent className="pt-6">
-              <TemplateTable columns={columns as any} data={filteredAprList} actions={['read', 'write', 'delete', 'submit']} />
-            </CardContent>
-          </Card>
+          <TemplateTable
+            columns={columns as any}
+            data={filteredAprList}
+            actions={['read', 'write', 'delete', 'submit']}
+          />
         )}
 
         {/* Empty State */}
         {!isLoading && (!filteredAprList || filteredAprList.length === 0) && !error && (
-          <Card>
-            <CardContent className="pt-6">
-              <div className="text-center py-8">
-                <p className="text-gray-500 mb-4">
-                  {searchTerm.trim() || statusFilter !== 'all'
-                    ? 'No APRs match your filters'
-                    : 'No APRs found'}
-                </p>
-                <button
-                  onClick={handleCreateClick}
-                  className="text-blue-600 hover:underline text-sm font-medium"
-                >
-                  {searchTerm.trim() || statusFilter !== 'all'
-                    ? 'Clear filters or create new APR'
-                    : 'Create your first APR'}
-                </button>
-              </div>
-            </CardContent>
-          </Card>
+          <div className="text-center py-12 rounded-xl border border-border bg-slate-50/60 dark:bg-slate-900/40">
+            <ClipboardList className="mx-auto h-12 w-12 text-muted-foreground/60 mb-3" />
+            <p className="text-foreground font-semibold mb-1">
+              {searchTerm.trim() || statusFilter !== 'all'
+                ? 'No APRs match your filters'
+                : 'No Agency Purchase Requests found'}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {searchTerm.trim() || statusFilter !== 'all'
+                ? 'Try adjusting your search criteria'
+                : 'Create your first APR from an approved Annual Procurement Plan (APP)'}
+            </p>
+          </div>
         )}
       </div>
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={!!aprToDelete} onOpenChange={(open) => !open && setAprToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Draft APR?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete <span className="font-semibold">{aprToDelete?.aprNumber}</span>? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              disabled={isDeleting}
+              className="bg-red-600 hover:bg-red-700 text-white"
+            >
+              {isDeleting ? 'Deleting...' : 'Delete'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Dialogs */}
       <CreateAPRDialog />

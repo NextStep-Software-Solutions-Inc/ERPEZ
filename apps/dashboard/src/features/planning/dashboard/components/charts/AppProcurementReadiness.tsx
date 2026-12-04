@@ -1,23 +1,24 @@
 /**
  * APP Procurement Readiness by Stage
  *
- * Displays Annual Procurement Plan readiness using a RadialBarChart to
- * distinguish visually from the bar-based UACS Obligation chart.
- * Stages shown as concentric rings; procurement modes as a 2×2 metric grid.
+ * Displays Annual Procurement Plan readiness across 4 standard stages (RA 9184)
+ * laid out in a 4-column card grid:
+ *   Stage 1 — Mode of proc.
+ *   Stage 2 — Item encoding & budget
+ *   Stage 3 — Procurement schedules
+ *   Stage 4 — Early procurement activity (EPA)
+ *
+ * Each card features a colored header strip, prominent percentage value,
+ * thin progress track, completed/total item count, and status badge.
  *
  * @module features/planning/dashboard/components/charts/AppProcurementReadiness
  */
 
-import {
-  RadialBarChart,
-  RadialBar,
-  PolarAngleAxis,
-  ResponsiveContainer,
-} from 'recharts'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { ShoppingCart } from 'lucide-react'
+import { Progress } from '@/components/ui/progress'
+import { CheckCircle2, AlertTriangle, Clock, Layers } from 'lucide-react'
 import type { AppProcurementReadinessData } from '../../types'
+import { formatCurrencyPHP } from '@/utils/formatters'
 
 interface AppProcurementReadinessProps {
   data: AppProcurementReadinessData | null
@@ -26,16 +27,39 @@ interface AppProcurementReadinessProps {
 
 function Skeleton() {
   return (
-    <div className="w-full h-[380px] flex items-center justify-center bg-gray-50 animate-pulse rounded-lg">
-      <div className="text-gray-400 text-sm">Loading...</div>
+    <div className="w-full h-[320px] flex flex-col justify-center gap-3 p-4 bg-muted/30 animate-pulse rounded-lg">
+      <div className="h-4 bg-muted rounded w-1/4" />
+      <div className="grid grid-cols-2 2xl:grid-cols-4 gap-3">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="h-28 bg-muted rounded-lg" />
+        ))}
+      </div>
+      <div className="h-20 bg-muted rounded" />
     </div>
   )
 }
 
-const statusConfig = {
-  'on-track': { label: 'On Track', color: 'success' as const },
-  'below-target': { label: 'Below target', color: 'destructive' as const },
-  'at-risk': { label: 'At Risk', color: 'warning' as const },
+const statusConfig: Record<string, { label: string; badgeClass: string }> = {
+  'on-track': {
+    label: 'On Track',
+    badgeClass: 'bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-500/20',
+  },
+  'warning': {
+    label: 'Action Needed',
+    badgeClass: 'bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border-amber-500/20',
+  },
+  'critical': {
+    label: 'Incomplete',
+    badgeClass: 'bg-red-500/10 text-red-700 dark:bg-red-500/15 dark:text-red-300 border-red-500/20',
+  },
+  'below-target': {
+    label: 'Incomplete',
+    badgeClass: 'bg-red-500/10 text-red-700 dark:bg-red-500/15 dark:text-red-300 border-red-500/20',
+  },
+  'at-risk': {
+    label: 'At Risk',
+    badgeClass: 'bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border-amber-500/20',
+  },
 }
 
 export function AppProcurementReadiness({
@@ -44,13 +68,10 @@ export function AppProcurementReadiness({
 }: AppProcurementReadinessProps) {
   if (isLoading || !data) {
     return (
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <ShoppingCart className="h-4 w-4 text-violet-500" />
-            <CardTitle>APP Procurement Readiness</CardTitle>
-          </div>
-          <CardDescription>Stage-by-stage readiness overview</CardDescription>
+      <Card className="h-full border border-border/80 shadow-xs bg-card">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold text-foreground">APP Procurement Readiness</CardTitle>
+          <CardDescription className="text-xs text-muted-foreground font-normal">Stage-by-stage procurement planning overview</CardDescription>
         </CardHeader>
         <CardContent>
           <Skeleton />
@@ -59,106 +80,154 @@ export function AppProcurementReadiness({
     )
   }
 
-  const status = statusConfig[data.overallStatus]
-
-  // RadialBarChart renders first item at innermost ring — reverse so highest % is outermost
-  const radialData = [...data.stages].reverse().map((stage) => ({
-    name: stage.label,
-    value: stage.percent,
-    fill: stage.color,
-  }))
+  const totalItems = data.totalItems ?? 0
+  const status = statusConfig[data.overallStatus] || statusConfig['warning']
+  const hasItems = totalItems > 0
 
   return (
-    <Card className="h-full">
-      <CardHeader className="pb-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <ShoppingCart className="h-4 w-4 text-violet-500 flex-shrink-0" />
-            <CardTitle>APP Procurement Readiness</CardTitle>
+    <Card className="h-full flex flex-col justify-between border border-border/80 shadow-xs bg-card">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <CardTitle className="text-sm font-semibold text-foreground">
+              APP Procurement Readiness
+            </CardTitle>
+            <CardDescription className="text-xs text-muted-foreground font-normal">
+              Planning readiness across 4 procurement stages (RA 9184)
+            </CardDescription>
           </div>
-          <Badge color={status.color} variant="soft" className="text-xs font-semibold flex-shrink-0">
-            {status.label}
-          </Badge>
+
+          <div className="flex items-center gap-1.5 text-xs">
+            <span className={`px-2 py-0.5 rounded font-semibold border text-[11px] ${status.badgeClass}`}>
+              {status.label}
+            </span>
+            <span className="text-muted-foreground font-medium bg-muted/60 px-2 py-0.5 rounded border border-border text-[11px] tabular-nums">
+              {totalItems} Total APP Items
+            </span>
+          </div>
         </div>
-        <CardDescription>Stage-by-stage readiness overview</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
-        {/* Radial chart + stage legend side by side */}
-        <div className="flex items-center gap-4">
-          {/* Concentric ring chart */}
-          <div className="w-44 h-44 flex-shrink-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <RadialBarChart
-                cx="50%"
-                cy="50%"
-                innerRadius={18}
-                outerRadius={86}
-                data={radialData}
-                startAngle={90}
-                endAngle={-270}
-              >
-                <PolarAngleAxis
-                  type="number"
-                  domain={[0, 100]}
-                  angleAxisId={0}
-                  tick={false}
-                />
-                <RadialBar
-                  background={{ fill: '#f3f4f6' }}
-                  dataKey="value"
-                  angleAxisId={0}
-                  cornerRadius={3}
-                />
-              </RadialBarChart>
-            </ResponsiveContainer>
-          </div>
 
-          {/* Stage legend */}
-          <div className="flex-1 space-y-2.5">
-            {data.stages.map((stage) => (
-              <div key={stage.label} className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
+      <CardContent className="space-y-4 pt-1 pb-4">
+        {!hasItems ? (
+          <div className="h-[240px] flex flex-col items-center justify-center text-center p-4 border border-dashed border-border rounded-lg bg-muted/30">
+            <Layers className="h-6 w-6 text-muted-foreground/60 mb-1.5" />
+            <p className="text-xs font-medium text-foreground">No APP items encoded for this fiscal year</p>
+            <p className="text-[11px] text-muted-foreground font-normal mt-0.5">
+              Items will appear once encoded or consolidated from department PPMPs.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* ── 4 Stage Cards (2x2 on standard laptops, 4-col on ultra-wide) ─── */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-3">
+              {data.stages.map((stage) => {
+                const completed = stage.completedCount ?? 0
+                const stageTotal = stage.totalCount > 0 ? stage.totalCount : totalItems
+                const pct = stage.percent ?? (stageTotal > 0 ? (completed / stageTotal) * 100 : 0)
+                const isActionNeeded = stage.status === 'action-needed' || (stageTotal > 0 && completed < stageTotal && pct < 100)
+                const isComplete = stageTotal > 0 && completed === stageTotal
+                const pendingCount = stageTotal - completed
+
+                const headerColor = isComplete
+                  ? '#1baf7a' // green
+                  : isActionNeeded
+                    ? '#eda100' // amber
+                    : '#2a78d6' // blue
+
+                return (
                   <div
-                    className="h-2.5 w-2.5 rounded-full flex-shrink-0"
-                    style={{ backgroundColor: stage.color }}
-                  />
-                  <span className="text-xs text-gray-700 truncate">{stage.label}</span>
-                </div>
-                <span className="text-sm font-bold flex-shrink-0" style={{ color: stage.color }}>
-                  {stage.percent}%
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Procurement mode — 2×2 metric tiles */}
-        <div className="pt-3 border-t border-gray-100">
-          <p className="text-xs text-gray-500 mb-2.5">By procurement mode (RA 9184)</p>
-          <div className="grid grid-cols-2 gap-2">
-            {data.byMode.map((mode) => (
-              <div
-                key={mode.mode}
-                className="rounded-xl p-3 border border-gray-100 bg-gray-50 hover:bg-white transition-colors"
-              >
-                <p className="text-[11px] font-medium text-gray-600 leading-tight mb-2">
-                  {mode.mode}
-                </p>
-                <div className="flex items-center justify-between gap-1 mb-1.5">
-                  <div className="flex-1 h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                    key={stage.label}
+                    className="relative overflow-hidden rounded-lg border border-border/70 bg-secondary/45 p-3 shadow-2xs hover:border-border transition-all flex flex-col justify-between"
+                  >
+                    {/* Top colored accent strip */}
                     <div
-                      className="h-full rounded-full transition-all duration-700"
-                      style={{ width: `${mode.percent}%`, backgroundColor: mode.color }}
+                      className="absolute top-0 left-0 right-0 h-1"
+                      style={{ backgroundColor: headerColor }}
                     />
+
+                    <div>
+                      {/* Stage Label */}
+                      <p className="text-[11px] font-medium text-muted-foreground truncate mt-0.5 mb-1.5" title={stage.label}>
+                        {stage.label}
+                      </p>
+
+                      {/* Percentage + Status Badge */}
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                        <span className="text-xl font-bold text-foreground tabular-nums leading-tight">
+                          {pct.toFixed(pct % 1 === 0 ? 0 : 1)}%
+                        </span>
+
+                        {/* Status Badge */}
+                        {isComplete ? (
+                          <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 dark:bg-emerald-500/15 px-1.5 py-0.5 rounded border border-emerald-500/20 flex items-center gap-0.5 shrink-0">
+                            <CheckCircle2 className="h-2.5 w-2.5" /> Ready
+                          </span>
+                        ) : isActionNeeded ? (
+                          <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10 dark:bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/20 flex items-center gap-0.5 shrink-0 tabular-nums">
+                            <AlertTriangle className="h-2.5 w-2.5" /> {pendingCount} pending
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-500/10 dark:bg-blue-500/15 px-1.5 py-0.5 rounded border border-blue-500/20 flex items-center gap-0.5 shrink-0">
+                            <Clock className="h-2.5 w-2.5" /> In progress
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Thin Progress Track */}
+                      <div className="my-2.5">
+                        <Progress
+                          value={pct}
+                          className={`h-1.5 bg-secondary ${isComplete ? '[&>div]:bg-emerald-500' : isActionNeeded ? '[&>div]:bg-amber-500' : '[&>div]:bg-blue-500'}`}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Completed / Total item fraction */}
+                    <div className="text-[11px] text-muted-foreground font-normal pt-1.5 border-t border-border/50 flex items-center justify-between tabular-nums">
+                      <span>Items:</span>
+                      <span className="font-semibold text-foreground">
+                        {completed} / {stageTotal}
+                      </span>
+                    </div>
                   </div>
+                )
+              })}
+            </div>
+
+            {/* ── By Procurement Mode (RA 9184) ────────────────────────── */}
+            {data.byMode && data.byMode.length > 0 && (
+              <div className="pt-2.5 border-t border-border/60">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                  By Procurement Mode (RA 9184)
+                </p>
+                <div className={`grid grid-cols-1 gap-2.5 ${data.byMode.slice(0, 4).length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2 2xl:grid-cols-4'}`}>
+                  {data.byMode.slice(0, 4).map((mode) => (
+                    <div
+                      key={mode.mode}
+                      className="rounded-lg p-2.5 border border-border/70 bg-secondary/45 hover:bg-secondary/80 transition-colors"
+                    >
+                      <p className="text-[11px] font-semibold text-foreground truncate mb-1" title={mode.mode}>
+                        {mode.mode}
+                      </p>
+                      <div className="flex items-center justify-between text-xs tabular-nums">
+                        <span className="font-semibold text-foreground/90">{mode.count} items</span>
+                        <span className="text-muted-foreground font-normal text-[11px]">
+                          {mode.percent.toFixed(1)}%
+                        </span>
+                      </div>
+                      {mode.totalAmount > 0 && (
+                        <p className="text-[10px] text-muted-foreground mt-0.5 truncate font-normal tabular-nums">
+                          {formatCurrencyPHP(mode.totalAmount)}
+                        </p>
+                      )}
+                    </div>
+                  ))}
                 </div>
-                <span className="text-base font-bold" style={{ color: mode.color }}>
-                  {mode.percent}%
-                </span>
               </div>
-            ))}
-          </div>
-        </div>
+            )}
+          </>
+        )}
       </CardContent>
     </Card>
   )

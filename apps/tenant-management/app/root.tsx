@@ -1,18 +1,14 @@
-
-import { ClerkProvider } from '@clerk/react-router'
-import { rootAuthLoader } from '@clerk/react-router/server'
 import { isRouteErrorResponse, Links, Meta, Outlet, Scripts, ScrollRestoration } from 'react-router'
 import type { Route } from './+types/root'
 import stylesheet from './app.css?url'
-import * as erpSharedLib from 'erpez-shared-lib'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { ThemeProvider } from 'next-themes'
+import { useState, useEffect } from 'react'
 import { Toaster } from 'sonner'
+import { ClerkAuthProvider } from './providers/ClerkAuthProvider'
 import { AuthProvider } from './providers/AuthProvider'
+import { initConsoleSecurityWarning } from 'erpez-shared-lib'
 
-const CLERK_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string
-
-export const loader = (args: Route.LoaderArgs) => rootAuthLoader(args)
-
-const { Provider: QueryClientProvider } = erpSharedLib;
 export const links: Route.LinksFunction = () => [
   { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
   {
@@ -29,7 +25,7 @@ export const links: Route.LinksFunction = () => [
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -37,7 +33,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <Links />
       </head>
       <body>
-        {children}
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="light"
+          enableSystem
+          disableTransitionOnChange
+        >
+          {children}
+        </ThemeProvider>
         <ScrollRestoration />
         <Scripts />
       </body>
@@ -45,18 +48,42 @@ export function Layout({ children }: { children: React.ReactNode }) {
   )
 }
 
-export default function App({ loaderData }: Route.ComponentProps) {
+export function HydrateFallback() {
   return (
-    <ClerkProvider loaderData={loaderData} publishableKey={CLERK_PUBLISHABLE_KEY}>
-      <QueryClientProvider>
+    <div className="flex items-center justify-center min-h-screen">
+      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+    </div>
+  )
+}
+
+export default function App() {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            staleTime: 60 * 1000,
+            refetchOnWindowFocus: false,
+          },
+        },
+      })
+  )
+
+  useEffect(() => {
+    initConsoleSecurityWarning()
+  }, [])
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ClerkAuthProvider>
         <AuthProvider>
           <main>
             <Outlet />
             <Toaster position="bottom-right" richColors />
           </main>
         </AuthProvider>
-      </QueryClientProvider>
-    </ClerkProvider >
+      </ClerkAuthProvider>
+    </QueryClientProvider>
   )
 }
 
