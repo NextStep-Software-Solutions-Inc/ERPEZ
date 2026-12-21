@@ -22,6 +22,12 @@ public class DeleteProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
             return ApiResponse<Unit>.Fail("Procurement project not found.");
         }
 
+        if (string.Equals(project.Status, "Submitted", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(project.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+        {
+            return ApiResponse<Unit>.Fail($"Cannot delete a Procurement Project with status '{project.Status}'.");
+        }
+
         if (project.Status == "Draft")
         {
             // Draft projects and their linked draft resolutions/schedules are completely wiped
@@ -43,6 +49,6 @@ public class DeleteProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return ApiResponse<Unit>.Success(Unit.Value, "Procurement project deleted and Consolidated PR status reverted.");
+        return ApiResponse<Unit>.Success(Unit.Value, "Procurement project deleted successfully.");
     }
 }

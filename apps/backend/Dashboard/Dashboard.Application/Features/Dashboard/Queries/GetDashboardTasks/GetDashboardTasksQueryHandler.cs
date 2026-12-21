@@ -18,24 +18,25 @@ public class GetDashboardTasksQueryHandler(
     {
         var officeId = currentUserService.OfficeId;
         var tasks    = new List<SmartTaskCardResponse>();
+        var statusFilter = string.IsNullOrWhiteSpace(query.Status) ? null : query.Status.Trim().ToLowerInvariant();
+        var perSourceLimit = query.Priority.HasValue
+            ? Math.Max(query.MaxTasks * 4, 50)
+            : Math.Max(query.MaxTasks, 1);
 
         if (!query.TaskType.HasValue || query.TaskType == TaskType.OPCR)
-            tasks.AddRange(await GetOPCRTasksAsync(query.FiscalYearId, officeId, cancellationToken));
+            tasks.AddRange(await GetOPCRTasksAsync(query.FiscalYearId, officeId, statusFilter, perSourceLimit, cancellationToken));
 
         if (!query.TaskType.HasValue || query.TaskType == TaskType.WFP || query.TaskType == TaskType.WFPExternal)
-            tasks.AddRange(await GetWFPTasksAsync(officeId, query.TaskType, cancellationToken));
+            tasks.AddRange(await GetWFPTasksAsync(officeId, query.TaskType, statusFilter, perSourceLimit, cancellationToken));
 
         if (!query.TaskType.HasValue || query.TaskType == TaskType.Budget)
-            tasks.AddRange(await GetBudgetTasksAsync(query.FiscalYearId, officeId, cancellationToken));
+            tasks.AddRange(await GetBudgetTasksAsync(query.FiscalYearId, officeId, statusFilter, perSourceLimit, cancellationToken));
 
         if (!query.TaskType.HasValue || query.TaskType == TaskType.Procurement)
-            tasks.AddRange(await GetProcurementTasksAsync(query.FiscalYearId, officeId, cancellationToken));
+            tasks.AddRange(await GetProcurementTasksAsync(query.FiscalYearId, officeId, statusFilter, perSourceLimit, cancellationToken));
 
         if (query.Priority.HasValue)
             tasks = tasks.Where(t => t.Priority == query.Priority.Value).ToList();
-
-        if (!string.IsNullOrWhiteSpace(query.Status))
-            tasks = tasks.Where(t => t.Status.Equals(query.Status, StringComparison.OrdinalIgnoreCase)).ToList();
 
         var ordered = tasks
             .OrderByDescending(t => t.Priority)
@@ -47,17 +48,22 @@ public class GetDashboardTasksQueryHandler(
     }
 
     private async Task<List<SmartTaskCardResponse>> GetBudgetTasksAsync(
-        Guid fiscalYearId, Guid? officeId, CancellationToken cancellationToken)
+        Guid fiscalYearId, Guid? officeId, string? statusFilter, int limit, CancellationToken cancellationToken)
     {
         var libQuery = unitOfWork.LineItemBudgetRepository.Query()
             .Where(l => !l.IsDeleted
                 && l.FiscalYearId == fiscalYearId
                 && (l.Status == "Submitted" || l.Status == "Returned" || l.Status == "PendingCeilingApproval"));
 
+        if (statusFilter != null)
+            libQuery = libQuery.Where(l => l.Status.ToLower() == statusFilter);
+
         if (officeId.HasValue)
             libQuery = libQuery.Where(l => l.OfficeId == officeId.Value);
 
-        var libs = await unitOfWork.LineItemBudgetRepository.ToListAsync(libQuery, cancellationToken);
+        var libs = await unitOfWork.LineItemBudgetRepository.ToListAsync(
+            libQuery.OrderBy(l => l.CreatedAt).Take(limit), cancellationToken);
+        if (libs.Count == 0) return [];
         var libIds = libs.Select(l => l.Id).ToList();
         var officeIds = libs.Where(l => l.OfficeId.HasValue).Select(l => l.OfficeId!.Value).Distinct().ToList();
 
@@ -120,17 +126,29 @@ public class GetDashboardTasksQueryHandler(
     }
 
     private async Task<List<SmartTaskCardResponse>> GetProcurementTasksAsync(
-        Guid fiscalYearId, Guid? officeId, CancellationToken cancellationToken)
+        Guid fiscalYearId, Guid? officeId, string? statusFilter, int limit, CancellationToken cancellationToken)
     {
         var ppmpQuery = unitOfWork.PPMPRepository.Query()
             .Where(p => !p.IsDeleted
                 && p.FiscalYearId == fiscalYearId
                 && (p.Status == StatusEnum.Submitted || p.Status == StatusEnum.Returned));
 
+        if (statusFilter != null)
+        {
+            if (!Enum.TryParse<StatusEnum>(statusFilter, ignoreCase: true, out var parsedStatus) ||
+                (parsedStatus != StatusEnum.Submitted && parsedStatus != StatusEnum.Returned))
+            {
+                return [];
+            }
+            ppmpQuery = ppmpQuery.Where(p => p.Status == parsedStatus);
+        }
+
         if (officeId.HasValue)
             ppmpQuery = ppmpQuery.Where(p => p.OfficeId == officeId.Value);
 
-        var ppmps = await unitOfWork.PPMPRepository.ToListAsync(ppmpQuery, cancellationToken);
+        var ppmps = await unitOfWork.PPMPRepository.ToListAsync(
+            ppmpQuery.OrderBy(p => p.SubmittedDate ?? p.CreatedAt).Take(limit), cancellationToken);
+        if (ppmps.Count == 0) return [];
         var officeIds = ppmps.Select(p => p.OfficeId).Distinct().ToList();
 
         var officeNames = await unitOfWork.OfficeRepository.ToListAsync(
@@ -181,7 +199,7 @@ public class GetDashboardTasksQueryHandler(
     }
 
     private async Task<List<SmartTaskCardResponse>> GetOPCRTasksAsync(
-        Guid fiscalYearId, Guid? officeId, CancellationToken cancellationToken)
+        Guid fiscalYearId, Guid? officeId, string? statusFilter, int limit, CancellationToken cancellationToken)
     {
         // ✅ Filter on CommitmentStatus string — Status (StatusEnum) removed from OPCR
         var opcrQuery = unitOfWork.OPCRRepository.Query()
@@ -189,10 +207,15 @@ public class GetDashboardTasksQueryHandler(
                 && o.FiscalYearId == fiscalYearId
                 && (o.CommitmentStatus == "Submitted" || o.CommitmentStatus == "Returned"));
 
+        if (statusFilter != null)
+            opcrQuery = opcrQuery.Where(o => o.CommitmentStatus.ToLower() == statusFilter);
+
         if (officeId.HasValue)
             opcrQuery = opcrQuery.Where(o => o.OfficeId == officeId.Value);
 
-        var pendingOpcrs = await unitOfWork.OPCRRepository.ToListAsync(opcrQuery, cancellationToken);
+        var pendingOpcrs = await unitOfWork.OPCRRepository.ToListAsync(
+            opcrQuery.OrderBy(o => o.CreatedAt).Take(limit), cancellationToken);
+        if (pendingOpcrs.Count == 0) return [];
         var opcrIds      = pendingOpcrs.Select(o => o.Id).ToList();
         var officeIds    = pendingOpcrs.Select(o => o.OfficeId).Distinct().ToList();
 
@@ -294,16 +317,33 @@ public class GetDashboardTasksQueryHandler(
     }
 
     private async Task<List<SmartTaskCardResponse>> GetWFPTasksAsync(
-        Guid? officeId, TaskType? requestedTaskType, CancellationToken cancellationToken)
+        Guid? officeId, TaskType? requestedTaskType, string? statusFilter, int limit, CancellationToken cancellationToken)
     {
         var wfpQuery = unitOfWork.WFPRepository.Query()
             .Where(w => !w.IsDeleted
                 && (w.Status == StatusEnum.Submitted || w.Status == StatusEnum.Returned));
 
+        if (requestedTaskType == TaskType.WFPExternal)
+            wfpQuery = wfpQuery.Where(w => w.Mode == ModeEnum.External);
+        else if (requestedTaskType == TaskType.WFP)
+            wfpQuery = wfpQuery.Where(w => w.Mode != ModeEnum.External);
+
+        if (statusFilter != null)
+        {
+            if (!Enum.TryParse<StatusEnum>(statusFilter, ignoreCase: true, out var parsedStatus) ||
+                (parsedStatus != StatusEnum.Submitted && parsedStatus != StatusEnum.Returned))
+            {
+                return [];
+            }
+            wfpQuery = wfpQuery.Where(w => w.Status == parsedStatus);
+        }
+
         if (officeId.HasValue)
             wfpQuery = wfpQuery.Where(w => w.OfficeId == officeId.Value);
 
-        var wfps         = await unitOfWork.WFPRepository.ToListAsync(wfpQuery, cancellationToken);
+        var wfps         = await unitOfWork.WFPRepository.ToListAsync(
+            wfpQuery.OrderBy(w => w.SubmittedDate ?? w.CreatedAt).Take(limit), cancellationToken);
+        if (wfps.Count == 0) return [];
         var officeIds    = wfps.Select(w => w.OfficeId).Distinct().ToList();
         var officeNames  = await unitOfWork.OfficeRepository.ToListAsync(
             unitOfWork.OfficeRepository.Query()
