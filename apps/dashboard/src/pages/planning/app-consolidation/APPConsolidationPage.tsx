@@ -6,7 +6,7 @@ import { getAPPListRequest } from '@/features/planning/app-consolidation/handler
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { PackageSearch, FileText, Layers, CheckCircle, Clock, List } from 'lucide-react'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAtom } from 'jotai'
 import { appListFilterAtom } from '@/features/planning/app-consolidation/atoms'
 
@@ -14,56 +14,53 @@ const useAPPList = createQueryHookFromTemplate(getAPPListRequest)
 
 export function APPConsolidationPage() {
   const [filter] = useAtom(appListFilterAtom)
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 10 })
 
-  // Fetch APP list from API with default pagination
+  const sieveFilters = useMemo(() => {
+    const parts: string[] = []
+    if (filter.searchTerm?.trim()) {
+      parts.push(`Name@=${filter.searchTerm.trim()}`)
+    }
+    if (filter.status && filter.status !== 'all') {
+      parts.push(`Status==${filter.status}`)
+    }
+    if (filter.appType && filter.appType !== 'all') {
+      parts.push(`APPType==${filter.appType}`)
+    }
+    return parts.length > 0 ? parts.join(',') : undefined
+  }, [filter.searchTerm, filter.status, filter.appType])
+
+  useEffect(() => {
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+  }, [sieveFilters])
+
+  // Fetch APP list from API with server-side Sieve pagination
   const { data: apiResponse, isLoading, error } = useAPPList({
     pathParams: {},
     queryParams: {
-      pageNumber: 1,
-      pageSize: 50,
+      page: pagination.pageIndex + 1,
+      pageSize: pagination.pageSize,
+      filters: sieveFilters,
     },
   })
 
   // Transform API response to component data
   const rawAppList = apiResponse?.data || []
+  const totalCount = apiResponse?.totalRows ?? rawAppList.length
+  const totalPages = apiResponse?.totalPageNumber ?? Math.max(1, Math.ceil(totalCount / pagination.pageSize))
   const actions: MetaActions = ['write', 'delete']
 
-  // Apply filters (search, fiscal year, status, type)
+  // Apply residual client-side fiscalYear filter (FiscalYear is a nested navigation property)
   const filteredAppList = useMemo(() => {
-    return rawAppList.filter((app) => {
-      // 1. Search filter
-      if (filter.searchTerm?.trim()) {
-        const term = filter.searchTerm.trim().toLowerCase()
-        const matchesNumber = app.appNumber?.toLowerCase().includes(term)
-        const matchesName = app.name?.toLowerCase().includes(term)
-        const matchesDesc = app.description?.toLowerCase().includes(term)
-        if (!matchesNumber && !matchesName && !matchesDesc) return false
-      }
-
-      // 2. Fiscal Year filter
-      if (filter.fiscalYear && filter.fiscalYear !== 'all') {
-        const fyStr = filter.fiscalYear.toString()
-        const matchesFy = app.fiscalYearName?.includes(fyStr) || app.FiscalYear?.year === filter.fiscalYear
-        if (!matchesFy) return false
-      }
-
-      // 3. Status filter
-      if (filter.status && filter.status !== 'all') {
-        if (app.status?.toLowerCase() !== filter.status.toLowerCase()) return false
-      }
-
-      // 4. Type filter (Indicative, Final, Updated)
-      if (filter.appType && filter.appType !== 'all') {
-        const itemType = app.appType || 'Indicative'
-        if (itemType.toLowerCase() !== filter.appType.toLowerCase()) return false
-      }
-
-      return true
-    })
-  }, [rawAppList, filter])
+    if (!filter.fiscalYear || filter.fiscalYear === 'all') return rawAppList
+    const fyStr = filter.fiscalYear.toString()
+    return rawAppList.filter(
+      (app) => app.fiscalYearName?.includes(fyStr) || app.FiscalYear?.year === filter.fiscalYear
+    )
+  }, [rawAppList, filter.fiscalYear])
 
   // Calculate APP metrics for dashboard consistency
-  const totalPlans = rawAppList.length
+  const totalPlans = totalCount
   const draftPlans = rawAppList.filter(
     (app) => app.status?.toLowerCase() === 'draft'
   ).length
@@ -255,6 +252,12 @@ export function APPConsolidationPage() {
             data={filteredAppList}
             actions={actions}
             readonly={false}
+            manualPagination={true}
+            pageCount={totalPages}
+            pageIndex={pagination.pageIndex}
+            pageSize={pagination.pageSize}
+            totalCount={totalCount}
+            onPaginationChange={setPagination}
             toolbar={(table) => <AppListToolbar table={table} />}
           />
         </CardContent>

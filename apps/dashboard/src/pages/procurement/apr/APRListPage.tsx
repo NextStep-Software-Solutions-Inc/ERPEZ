@@ -3,7 +3,7 @@
  * Main page for viewing and managing APRs with live backend API data
  */
 
-import { useMemo, useState, useCallback } from 'react'
+import { useEffect, useMemo, useState, useCallback } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAtom } from 'jotai'
@@ -13,7 +13,6 @@ import {
 } from '@/features/procurement/apr/atoms'
 import { useAPRs, useDeleteAPRMutation } from '@/features/procurement/apr/handlers/hooks'
 import { invalidateAPRQueries } from '@/features/procurement/apr/utils/invalidateAPRQueries'
-import { matchesAPRStatus } from '@/features/procurement/apr/utils'
 import { getAPRsTableColumns } from '@/features/procurement/apr/tables/APRsTableColumns'
 import { APRsTableToolbar } from '@/features/procurement/apr/tables/APRsTableToolbar'
 import { CreateAPRDialog, AddAgencyAPPDialog } from '@/features/procurement/apr/dialogs'
@@ -38,18 +37,39 @@ export function APRListPage() {
   const [, setCreateAPRDialogOpen] = useAtom(createAPRDialogOpenAtom)
   const [filter, setFilter] = useAtom(aprListFilterAtom)
   const [aprToDelete, setAprToDelete] = useState<APRListItemDto | null>(null)
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 10 })
 
-  // Fetch APRs from real backend database
+  const searchTerm = filter.searchTerm
+  const statusFilter = filter.status
+  const fiscalYearFilter = filter.fiscalYear
+
+  const sieveFilters = useMemo(() => {
+    const parts: string[] = []
+    if (searchTerm.trim()) {
+      parts.push(`APRNumber@=${searchTerm.trim()}`)
+    }
+    if (statusFilter && statusFilter !== 'all') {
+      parts.push(`Status==${statusFilter}`)
+    }
+    return parts.length > 0 ? parts.join(',') : undefined
+  }, [searchTerm, statusFilter])
+
+  useEffect(() => {
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+  }, [sieveFilters])
+
+  // Fetch APRs from real backend database with server-side Sieve pagination
   const { data: responseData, isLoading, error, refetch } = useAPRs({
     queryParams: {
-      PageNumber: 1,
-      PageSize: 50,
+      PageNumber: pagination.pageIndex + 1,
+      PageSize: pagination.pageSize,
+      Filters: sieveFilters,
     },
   } as any)
 
   const { mutateAsync: deleteAPR, isPending: isDeleting } = useDeleteAPRMutation()
 
-  // Extract items array from PaginatedApiResponse
+  // Extract items array and pagination metadata from PaginatedApiResponse
   const aprList: APRListItemDto[] = useMemo(() => {
     if (!responseData) return []
     if (Array.isArray(responseData)) return responseData
@@ -58,38 +78,21 @@ export function APRListPage() {
     return []
   }, [responseData])
 
-  const searchTerm = filter.searchTerm
-  const statusFilter = filter.status
-  const fiscalYearFilter = filter.fiscalYear
+  const totalCount: number = responseData?.totalRows ?? aprList.length
+  const totalPages: number = responseData?.totalPageNumber ?? Math.max(1, Math.ceil(totalCount / pagination.pageSize))
 
   /**
-   * Apply client-side filters to live APR list
+   * Apply residual client-side fiscal year filter (FiscalYear is a nested relation)
    */
   const filteredAprList = useMemo(() => {
+    if (!fiscalYearFilter) return aprList
     return aprList.filter((apr) => {
-      // Search term filter (case-insensitive)
-      if (searchTerm.trim()) {
-        const lowerSearch = searchTerm.toLowerCase()
-        const aprNum = (apr.aprNumber || '').toLowerCase()
-        const office = (apr.officeName || '').toLowerCase()
-        if (!aprNum.includes(lowerSearch) && !office.includes(lowerSearch)) {
-          return false
-        }
-      }
-
-      // Status filter
-      if (!matchesAPRStatus(apr.status, statusFilter)) {
+      if (apr.fiscalYear && Number(apr.fiscalYear) !== Number(fiscalYearFilter)) {
         return false
       }
-
-      // Fiscal year filter
-      if (fiscalYearFilter && apr.fiscalYear && Number(apr.fiscalYear) !== Number(fiscalYearFilter)) {
-        return false
-      }
-
       return true
     })
-  }, [aprList, searchTerm, statusFilter, fiscalYearFilter])
+  }, [aprList, fiscalYearFilter])
 
   const handleCreateClick = () => {
     setCreateAPRDialogOpen(true)
@@ -211,6 +214,12 @@ export function APRListPage() {
                 columns={columns as any}
                 data={filteredAprList}
                 actions={['read', 'write', 'delete', 'submit']}
+                manualPagination={true}
+                pageCount={totalPages}
+                pageIndex={pagination.pageIndex}
+                pageSize={pagination.pageSize}
+                totalCount={totalCount}
+                onPaginationChange={setPagination}
               />
             </CardContent>
           </Card>

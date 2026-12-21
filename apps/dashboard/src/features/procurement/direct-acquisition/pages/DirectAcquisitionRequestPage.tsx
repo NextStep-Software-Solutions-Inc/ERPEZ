@@ -17,7 +17,6 @@ import { DirectAcquisitionDetailsPage } from '../components/DirectAcquisitionDet
 import { useDirectAcquisitions, useDirectAcquisitionsSummary, useDeleteDirectAcquisition } from '../handlers'
 import type { DirectAcquisition } from '../store/directAcquisitionStore'
 import { cn } from '@/lib/utils'
-import { useToast } from '@/components/ui/use-toast'
 
 const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
   draft: { label: 'DRAFT', className: 'bg-gray-100 text-gray-700 border-gray-300' },
@@ -31,7 +30,6 @@ export function DirectAcquisitionRequestPage() {
   const { data: daList, isLoading } = useDirectAcquisitions({})
   const { data: summaryData } = useDirectAcquisitionsSummary({})
   const deleteMutation = useDeleteDirectAcquisition()
-  const { toast } = useToast()
   const [createOpen, setCreateOpen] = useState(false)
   const [viewing, setViewing] = useState<string | null>(null)
 
@@ -72,13 +70,8 @@ export function DirectAcquisitionRequestPage() {
   const handleRemove = async (id: string) => {
     try {
       await deleteMutation.mutateAsync({ pathParams: { id } })
-      toast({ title: 'Removed', description: 'Direct acquisition request removed successfully.' })
-    } catch (error: any) {
-      toast({
-        title: 'Delete Failed',
-        description: error?.message || 'Failed to remove Direct Acquisition.',
-        variant: 'destructive',
-      })
+    } catch {
+      // Global API interceptor displays the error toast
     }
   }
 

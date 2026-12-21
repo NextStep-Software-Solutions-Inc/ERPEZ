@@ -1,11 +1,13 @@
-import type { QueryBlueprintFromTemplate, APIResponse, QueryParams } from 'erpez-shared-lib'
+import type { QueryBlueprintFromTemplate, PaginationResponse, QueryParams } from 'erpez-shared-lib'
 import api from '@/services/api'
 
 const endpoint = '/apps' as const
 
 interface GetAPPListParams extends QueryParams {
-  pageNumber?: number
+  page?: number
   pageSize?: number
+  filters?: string
+  sorts?: string
   fiscalYearId?: string
   status?: string
   searchTerm?: string
@@ -62,15 +64,24 @@ export interface AppListResponse {
  */
 export const getAPPListRequest: QueryBlueprintFromTemplate<
   typeof endpoint,
-  APIResponse<AppListResponse[]>, // Response type
-  GetAPPListParams,               // Query parameters
-  readonly unknown[]              // Cache key type (simplified)
+  PaginationResponse<AppListResponse>, // Response type
+  GetAPPListParams,                    // Query parameters
+  readonly unknown[]                   // Cache key type (simplified)
 > = {
   endpoint,
-  key: ({ url, pageNumber = 1, pageSize = 10, fiscalYearId, status, searchTerm }) =>
-    [url, pageNumber, pageSize, fiscalYearId || '', status || '', searchTerm || ''] as const,
+  key: ({ url, queryParams }) =>
+    [
+      url,
+      queryParams?.page ?? 1,
+      queryParams?.pageSize ?? 10,
+      queryParams?.filters || '',
+      queryParams?.sorts || '',
+      queryParams?.fiscalYearId || '',
+      queryParams?.status || '',
+      queryParams?.searchTerm || '',
+    ] as const,
   fetcher: async ({ finalUrl, signal }) => {
-    const response = await api.get<APIResponse<AppListResponse[]>>(finalUrl, { signal })
+    const response = await api.get<PaginationResponse<AppListResponse>>(finalUrl, { signal })
     return response.data
   },
 }

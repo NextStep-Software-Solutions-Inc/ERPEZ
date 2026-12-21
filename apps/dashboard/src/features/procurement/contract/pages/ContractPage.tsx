@@ -29,7 +29,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
 } from '@/components/ui/alert-dialog'
-import { useToast } from '@/components/ui/use-toast'
 import {
   useGetContracts,
   useGetContractSummary,
@@ -53,7 +52,6 @@ const STATUS_BADGE_CONFIG: Record<string, { className: string; label: string }> 
 }
 
 export function ContractPage() {
-  const { toast } = useToast()
   const [open, setOpen] = useState(false)
   const [editingContract, setEditingContract] = useState<ContractListItem | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -169,18 +167,16 @@ export function ContractPage() {
   const handleSubmit = async (id: string) => {
     try {
       await submitMutation.mutateAsync(id)
-      toast({ title: 'Contract Submitted', description: 'Contract has been submitted for approval.' })
-    } catch (err) {
-      toast({ title: 'Error', description: err instanceof Error ? err.message : 'Failed to submit.', variant: 'destructive' })
+    } catch {
+      // Global API interceptor displays the error toast
     }
   }
 
   const handleDelete = async (id: string) => {
     try {
       await deleteMutation.mutateAsync(id)
-      toast({ title: 'Contract Deleted', description: 'Contract has been deleted.' })
-    } catch (err) {
-      toast({ title: 'Error', description: err instanceof Error ? err.message : 'Failed to delete.', variant: 'destructive' })
+    } catch {
+      // Global API interceptor displays the error toast
     }
   }
 

@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { createQueryHookFromTemplate } from 'erpez-shared-lib'
 import type { MetaActions } from '@/types/global'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
@@ -16,18 +16,22 @@ import WFPDialogManager from '@/components/features/planning/wfp/wfp/WFPDialogMa
 const useWFPs = createQueryHookFromTemplate(getWFPsRequest)
 
 function WFPPage() {
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 10 })
+
   // const { deliveryUnitId } = useParams({ from: '/v2/wfp/' })
   const { data: wfpsData, isLoading, error, refetch } = useWFPs({
     pathParams: {},
     queryParams: { 
-      pageNumber: 1, 
-      pageSize: 1000,
+      pageNumber: pagination.pageIndex + 1, 
+      pageSize: pagination.pageSize,
       // filters: `deliveryUnitId==${deliveryUnitId}`,
     },
   })
 
   // Use backend data only
   const tableData = wfpsData?.data || []
+  const totalCount = wfpsData?.totalRows ?? tableData.length
+  const totalPages = wfpsData?.totalPageNumber ?? Math.max(1, Math.ceil(totalCount / pagination.pageSize))
 
   // Calculate metrics for status cards
   const metrics = useMemo(() => {
@@ -209,6 +213,12 @@ function WFPPage() {
               data={tableData}
               actions={actions}
               readonly={false}
+              manualPagination={true}
+              pageCount={totalPages}
+              pageIndex={pagination.pageIndex}
+              pageSize={pagination.pageSize}
+              totalCount={totalCount}
+              onPaginationChange={setPagination}
               toolbar={(table) => (
                 <Toolbar 
                   table={table} 
@@ -216,7 +226,6 @@ function WFPPage() {
                 />
               )}
               meta={{ wfps: tableData }}
-              fixedPageSize={10}
             />
           )}
         </CardContent>
