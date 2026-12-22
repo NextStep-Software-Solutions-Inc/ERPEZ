@@ -120,11 +120,11 @@ export const CATEGORY_COLOR_MAP: Record<string, ProjectColorPalette> = {
 
 export const STATUS_COLOR_MAP: Record<string, ProjectColorPalette> = {
   'completed-locked': {
-    bg: 'bg-slate-100 dark:bg-slate-800/60',
-    border: 'border-slate-300 dark:border-slate-700',
-    text: 'text-slate-700 dark:text-slate-300',
-    badge: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-    solid: 'bg-slate-500',
+    bg: 'bg-emerald-50/90 dark:bg-emerald-950/40',
+    border: 'border-emerald-300 dark:border-emerald-800',
+    text: 'text-emerald-900 dark:text-emerald-200',
+    badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200',
+    solid: 'bg-emerald-600',
   },
   'in-progress': {
     bg: 'bg-blue-50/90 dark:bg-blue-950/40',

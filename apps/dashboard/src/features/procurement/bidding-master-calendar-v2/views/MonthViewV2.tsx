@@ -14,7 +14,7 @@ import {
   max as maxDate,
   min as minDate,
 } from 'date-fns'
-import { AlertTriangle, Layers } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock, Layers } from 'lucide-react'
 import { useCalendarV2 } from '../contexts/calendar-context'
 import { useDndV2 } from '../contexts/dnd-context'
 import {
@@ -283,21 +283,31 @@ export function MonthViewV2() {
                         const palette = getEventPalette(evt, colorMode)
                         const modeAbbr = getProcurementModeAbbreviation(evt)
                         const modeColor = MODE_COLOR_MAP[modeAbbr]
+                        const isCompleted = evt.executionStatus === 'completed'
                         return (
                           <div
                             key={evt.id}
                             draggable
                             onDragStart={() => startDrag(evt)}
                             onClick={() => openEventModal(evt)}
-                            title={`[${modeAbbr}] ${evt.milestoneName} - ${evt.primaryProjectName}`}
+                            title={`[${modeAbbr}] ${evt.milestoneName} - ${evt.primaryProjectName} (${evt.executionStatus})`}
                             className={cn(
                               'group/evt flex items-center justify-between rounded-md border px-1.5 py-0.5 text-[11px] font-semibold cursor-grab active:cursor-grabbing transition-all hover:shadow-xs truncate',
-                              palette.bg,
-                              palette.border,
-                              palette.text,
+                              evt.isOverdue
+                                ? 'bg-rose-50/95 border-rose-300 border-l-2 border-l-rose-600 text-rose-900 dark:bg-rose-950/50 dark:border-rose-800 dark:text-rose-200'
+                                : isCompleted
+                                  ? 'bg-emerald-50/90 border-emerald-300 border-l-2 border-l-emerald-600 text-emerald-900 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200'
+                                  : cn(palette.bg, palette.border, palette.text),
                             )}
                           >
                             <div className="flex items-center gap-1 min-w-0 truncate">
+                              {evt.isOverdue ? (
+                                <AlertTriangle className="h-3 w-3 shrink-0 text-rose-600 dark:text-rose-400" />
+                              ) : isCompleted ? (
+                                <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                              ) : evt.isDueSoon ? (
+                                <Clock className="h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
+                              ) : null}
                               <span
                                 className={cn(
                                   'px-1 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider shrink-0',
@@ -328,6 +338,7 @@ export function MonthViewV2() {
                   const palette = getEventPalette(segment.event, colorMode)
                   const modeAbbr = getProcurementModeAbbreviation(segment.event)
                   const modeColor = MODE_COLOR_MAP[modeAbbr]
+                  const isCompleted = segment.event.executionStatus === 'completed'
                   const topOffset = segment.trackIndex * 24 + 4
 
                   return (
@@ -344,17 +355,26 @@ export function MonthViewV2() {
                         draggable
                         onDragStart={() => startDrag(segment.event)}
                         onClick={() => openEventModal(segment.event)}
-                        title={`[${modeAbbr}] ${segment.event.milestoneName} (${segment.event.primaryProjectName})`}
+                        title={`[${modeAbbr}] ${segment.event.milestoneName} (${segment.event.primaryProjectName}) — ${segment.event.executionStatus}`}
                         className={cn(
                           'flex h-full w-full items-center justify-between px-2 text-[10px] font-bold border transition-all hover:scale-[1.01] shadow-2xs',
-                          palette.bg,
-                          palette.border,
-                          palette.text,
+                          segment.event.isOverdue
+                            ? 'bg-rose-50/95 border-rose-300 text-rose-900 dark:bg-rose-950/50 dark:border-rose-800 dark:text-rose-200'
+                            : isCompleted
+                              ? 'bg-emerald-50/90 border-emerald-300 text-emerald-900 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200'
+                              : cn(palette.bg, palette.border, palette.text),
                           segment.isStartEdge ? 'rounded-l-md border-l-2' : 'border-l-0 rounded-l-none',
                           segment.isEndEdge ? 'rounded-r-md' : 'border-r-0 rounded-r-none',
                         )}
                       >
                         <div className="flex items-center gap-1.5 min-w-0 truncate">
+                          {segment.event.isOverdue ? (
+                            <AlertTriangle className="h-3 w-3 shrink-0 text-rose-600 dark:text-rose-400" />
+                          ) : isCompleted ? (
+                            <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          ) : segment.event.isDueSoon ? (
+                            <Clock className="h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
+                          ) : null}
                           <span
                             className={cn(
                               'px-1 py-0.2 rounded text-[8.5px] font-black uppercase tracking-wider shrink-0',

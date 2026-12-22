@@ -41,7 +41,18 @@ interface CalendarContextV2Type {
   conflictGroups: BiddingMasterCalendarConflictGroup[]
   isLoading: boolean
   options: {
-    resolutionOptions: Array<{ id: string; number: string; title: string }>
+    resolutionOptions: Array<{
+      id: string
+      number: string
+      title: string
+      totalMilestones: number
+      completedCount: number
+      overdueCount: number
+      dueSoonCount: number
+      isLocked: boolean
+      nextRelevantDate: string | null
+      projectState: 'overdue' | 'due-soon' | 'ongoing' | 'completed'
+    }>
     milestoneOptions: Array<{ value: string; label: string }>
     officeOptions: string[]
     fiscalYearOptions: string[]

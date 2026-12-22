@@ -14,7 +14,7 @@ export function BiddingSchedulePage({
   bacResolutionId,
   highlightMilestoneKey,
   backTo = '/v2/bac-resolutions',
-  backLabel = 'Back to BAC Resolutions',
+  backLabel,
 }: BiddingSchedulePageProps) {
   const { data: resolutionResponse } = useBacResolution({
     pathParams: { id: bacResolutionId },
@@ -22,16 +22,35 @@ export function BiddingSchedulePage({
   })
   const resolutionNumber =
     resolutionResponse?.data?.resolutionNumber || 'BAC Resolution'
+  const projectTitle = resolutionResponse?.data?.title?.trim()
+
+  const resolvedBackTo =
+    backTo === '/v2/bac-resolutions'
+      ? {
+          to: '/v2/bac-resolutions/$resolutionId' as const,
+          params: { resolutionId: bacResolutionId },
+        }
+      : {
+          to: backTo,
+          search: { selectedResolutionId: bacResolutionId },
+        }
+
+  const resolvedBackLabel =
+    backLabel || `Back to ${resolutionNumber}`
 
   return (
     <PageContainerDashtail
-      title={`${resolutionNumber} — Bidding Schedule`}
-      description="Generate and manage the legally compliant bidding calendar for this procurement project."
+      title={
+        projectTitle
+          ? `${resolutionNumber} — ${projectTitle}`
+          : `${resolutionNumber} — Bidding Schedule`
+      }
+      description="Bidding Schedule — Generate and manage the legally compliant bidding calendar for this procurement project."
       headerVariant="branded"
       mode="simple"
       contentType="default"
-      backTo={backTo}
-      backLabel={backLabel}
+      backTo={resolvedBackTo}
+      backLabel={resolvedBackLabel}
       containerClassName="h-full min-h-0"
       contentClassName="space-y-4"
     >

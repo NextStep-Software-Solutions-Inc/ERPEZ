@@ -74,7 +74,9 @@ export function useBiddingMasterCalendarData(
       return {
         id: evt.id,
         bacResolutionId: evt.bacResolutionId || evt.projectId,
-        bacResolutionNumber: evt.bacResolutionNumber || evt.status || 'Pending',
+        bacResolutionNumber:
+          evt.bacResolutionNumber?.trim() ||
+          (evt.projectId ? `PROJ-${evt.projectId.substring(0, 8).toUpperCase()}` : 'Unassigned'),
         scheduleId: evt.projectId,
         scheduleStatus: evt.scheduleStatus || 'draft',
         fiscalYear: evt.fiscalYear ? String(evt.fiscalYear) : String(new Date(evt.startDate).getFullYear()),
@@ -136,18 +138,74 @@ export function useBiddingMasterCalendarData(
         filteredEvents.filter((event) => event.isOverdue).length,
     }
 
-    const resolutionOptions = Array.from(
-      new Map(
-        events.map((event) => [
-          event.bacResolutionId,
-          {
-            id: event.bacResolutionId,
-            number: event.bacResolutionNumber,
-            title: event.primaryProjectName,
-          },
-        ]),
-      ).values(),
-    ).sort((left, right) => left.number.localeCompare(right.number))
+    const resolutionMap = new Map<
+      string,
+      {
+        id: string
+        number: string
+        title: string
+        totalMilestones: number
+        completedCount: number
+        overdueCount: number
+        dueSoonCount: number
+        isLocked: boolean
+        nextRelevantDate: string | null
+        projectState: 'overdue' | 'due-soon' | 'ongoing' | 'completed'
+      }
+    >()
+
+    for (const event of events) {
+      const existing = resolutionMap.get(event.bacResolutionId)
+      const isCompleted = event.executionStatus === 'completed'
+      if (!existing) {
+        resolutionMap.set(event.bacResolutionId, {
+          id: event.bacResolutionId,
+          number: event.bacResolutionNumber,
+          title: event.primaryProjectName,
+          totalMilestones: 1,
+          completedCount: isCompleted ? 1 : 0,
+          overdueCount: event.isOverdue ? 1 : 0,
+          dueSoonCount: event.isDueSoon ? 1 : 0,
+          isLocked: event.scheduleStatus === 'locked',
+          nextRelevantDate: event.eventDate,
+          projectState: 'ongoing',
+        })
+      } else {
+        existing.totalMilestones += 1
+        if (isCompleted) existing.completedCount += 1
+        if (event.isOverdue) existing.overdueCount += 1
+        if (event.isDueSoon) existing.dueSoonCount += 1
+        if (event.scheduleStatus === 'locked') existing.isLocked = true
+        // Prefer the earliest incomplete milestone date; fallback to earliest date overall
+        if (!isCompleted && (!existing.nextRelevantDate || event.eventDate < existing.nextRelevantDate)) {
+          existing.nextRelevantDate = event.eventDate
+        }
+      }
+    }
+
+    const statePriority: Record<'overdue' | 'due-soon' | 'ongoing' | 'completed', number> = {
+      overdue: 3,
+      'due-soon': 2,
+      ongoing: 1,
+      completed: 0,
+    }
+
+    const resolutionOptions = Array.from(resolutionMap.values())
+      .map((item) => {
+        const projectState: 'overdue' | 'due-soon' | 'ongoing' | 'completed' =
+          item.overdueCount > 0
+            ? 'overdue'
+            : item.dueSoonCount > 0
+              ? 'due-soon'
+              : item.completedCount === item.totalMilestones
+                ? 'completed'
+                : 'ongoing'
+        return { ...item, projectState }
+      })
+      .sort((left, right) => {
+        const diff = statePriority[right.projectState] - statePriority[left.projectState]
+        return diff !== 0 ? diff : left.number.localeCompare(right.number)
+      })
 
     return {
       isLoading,

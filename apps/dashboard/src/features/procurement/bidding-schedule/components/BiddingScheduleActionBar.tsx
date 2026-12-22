@@ -26,18 +26,32 @@ export function BiddingScheduleActionBar({
     return null
   }
 
+  const renderOpenBacButton = () => (
+    <Button asChild variant="outline" size="sm" className="gap-2">
+      {bacListRoutePath === '/v2/bac-resolutions' ? (
+        <Link
+          to="/v2/bac-resolutions/$resolutionId"
+          params={{ resolutionId: schedule.bacResolutionId }}
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Open BAC
+        </Link>
+      ) : (
+        <Link
+          to={bacListRoutePath}
+          search={{ selectedResolutionId: schedule.bacResolutionId }}
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Open BAC
+        </Link>
+      )}
+    </Button>
+  )
+
   if (schedule.status === 'locked') {
     return (
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button asChild variant="outline" size="sm" className="gap-2">
-          <Link
-            to={bacListRoutePath}
-            search={{ selectedResolutionId: schedule.bacResolutionId }}
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Open BAC
-          </Link>
-        </Button>
+        {renderOpenBacButton()}
         <Button asChild variant="outline" size="sm" className="gap-2">
           <Link
             to="/v2/bidding-master-calendar"
@@ -55,15 +69,7 @@ export function BiddingScheduleActionBar({
   if (schedule.status === 'confirmed') {
     return (
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button asChild variant="outline" size="sm" className="gap-2">
-          <Link
-            to={bacListRoutePath}
-            search={{ selectedResolutionId: schedule.bacResolutionId }}
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Open BAC
-          </Link>
-        </Button>
+        {renderOpenBacButton()}
         <Button asChild variant="outline" size="sm" className="gap-2">
           <Link
             to="/v2/bidding-master-calendar"
@@ -98,15 +104,7 @@ export function BiddingScheduleActionBar({
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      <Button asChild variant="outline" size="sm" className="gap-2">
-        <Link
-          to={bacListRoutePath}
-          search={{ selectedResolutionId: schedule.bacResolutionId }}
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Open BAC
-        </Link>
-      </Button>
+      {renderOpenBacButton()}
       <Button asChild variant="outline" size="sm" className="gap-2">
         <Link
           to="/v2/bidding-master-calendar"
