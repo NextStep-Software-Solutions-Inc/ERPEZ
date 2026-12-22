@@ -30,11 +30,33 @@ interface EvaluateBidsDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   projectId: string
-  awardCriterion?: 'LCRB' | 'MEARB' | string
+  awardCriterion?: 'LCRB' | 'MEARB' | 'MARB' | 'HRRB' | 'SRRB' | 'LCCRB' | string
   technicalWeight?: number | null
   financialWeight?: number | null
   admittedSubmissions: Array<BiddingSubmissionResponse>
   isWinnerDeclared?: boolean
+}
+
+const CRITERIA_REQUIRING_TECH_SCORE = new Set(['MEARB', 'MARB', 'HRRB', 'SRRB'])
+const CRITERIA_SUPPORTING_WEIGHTS = new Set(['MEARB', 'HRRB', 'SRRB'])
+
+function getCriterionLabel(criterion: string): string {
+  switch (criterion) {
+    case 'LCRB':
+      return 'LCRB (Lowest Price)'
+    case 'MEARB':
+      return 'MEARB (Weighted Quality-Price)'
+    case 'MARB':
+      return 'MARB (Quality-First)'
+    case 'HRRB':
+      return 'HRRB (Consulting — QBE / QCBE)'
+    case 'SRRB':
+      return 'SRRB (Single Rated)'
+    case 'LCCRB':
+      return 'LCCRB (Life-Cycle Cost)'
+    default:
+      return criterion || 'Pending Selection'
+  }
 }
 
 interface BidderInputState {
@@ -142,19 +164,30 @@ export function EvaluateBidsDialog({
 
     let tw: number | null = null
     let fw: number | null = null
-    if (selectedCriterion === 'MEARB') {
+    const isMearb = selectedCriterion === 'MEARB'
+    const supportsWeights = CRITERIA_SUPPORTING_WEIGHTS.has(selectedCriterion)
+    const hasWeightInput = techWeight.trim() !== '' || finWeight.trim() !== ''
+
+    if (isMearb || (supportsWeights && hasWeightInput)) {
       if (!techWeight.trim() || !finWeight.trim()) {
-        setValidationError('For MEARB, Technical weight and Financial weight must be specified.')
+        setValidationError(`For ${selectedCriterion}, both Technical weight and Financial weight must be specified.`)
         return
       }
       tw = parseFloat(techWeight)
       fw = parseFloat(finWeight)
       if (isNaN(tw) || isNaN(fw) || Math.abs((tw + fw) - 100) > 0.01) {
-        setValidationError('For MEARB, Technical weight and Financial weight must sum to 100%.')
+        setValidationError(`For ${selectedCriterion}, Technical weight and Financial weight must sum to 100%.`)
+        return
+      }
+      if (fw < 15 || fw > 40 || tw < 60 || tw > 85) {
+        setValidationError(
+          `Under RA 12009 IRR, ${selectedCriterion} requires Financial Weight between 15% and 40% and Technical Weight between 60% and 85%.`
+        )
         return
       }
     }
 
+    const requiresTechScore = CRITERIA_REQUIRING_TECH_SCORE.has(selectedCriterion)
     const payloadBidders: Array<BidderEvaluationInputPayload> = []
 
     for (const b of bidderInputs) {
@@ -165,10 +198,10 @@ export function EvaluateBidsDialog({
       }
 
       let techScore: number | null = null
-      if (selectedCriterion === 'MEARB') {
+      if (requiresTechScore) {
         if (b.isResponsive) {
           if (!b.technicalScore || !b.technicalScore.trim()) {
-            setValidationError(`Technical score is required for ${b.supplierName} under MEARB evaluation.`)
+            setValidationError(`Technical score is required for ${b.supplierName} under ${selectedCriterion} evaluation.`)
             return
           }
           techScore = parseFloat(b.technicalScore)
@@ -203,8 +236,8 @@ export function EvaluateBidsDialog({
         projectId,
         data: {
           awardCriterion: selectedCriterion,
-          technicalWeight: selectedCriterion === 'MEARB' ? (tw ?? undefined) : undefined,
-          financialWeight: selectedCriterion === 'MEARB' ? (fw ?? undefined) : undefined,
+          technicalWeight: tw ?? undefined,
+          financialWeight: fw ?? undefined,
           remarks: remarks.trim() ? remarks.trim() : null,
           bidders: payloadBidders,
         },
@@ -233,7 +266,7 @@ export function EvaluateBidsDialog({
                 </DialogDescription>
               </div>
               <Badge variant="outline" className="font-bold bg-white shadow-sm border-purple-200 text-purple-700">
-                Criterion: {selectedCriterion === 'MEARB' ? 'MEARB (Weighted)' : selectedCriterion === 'LCRB' ? 'LCRB (Lowest Price)' : selectedCriterion || 'Pending Selection'}
+                Criterion: {getCriterionLabel(selectedCriterion)}
               </Badge>
             </div>
           </DialogHeader>
@@ -258,7 +291,7 @@ export function EvaluateBidsDialog({
                     Authoritative Evaluation Criterion <span className="text-destructive">*</span>
                   </Label>
                   <p className="text-[11px] text-muted-foreground">
-                    Required under RA 12009 (NGPA) before bid ranking.
+                    Required under RA 12009 (NGPA) before bid ranking. Bids exceeding ABC are automatically disqualified.
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -271,6 +304,10 @@ export function EvaluateBidsDialog({
                     <option value="">-- Select Criterion --</option>
                     <option value="LCRB">Lowest Calculated Responsive Bid (LCRB)</option>
                     <option value="MEARB">Most Economically Advantageous Responsive Bid (MEARB)</option>
+                    <option value="MARB">Most Advantageous Responsive Bid (MARB)</option>
+                    <option value="HRRB">Highest Rated Responsive Bid (HRRB — Consulting)</option>
+                    <option value="SRRB">Single Rated and Responsive Bid (SRRB)</option>
+                    <option value="LCCRB">Lowest Calculated Responsive Bid — Life-Cycle Cost (LCCRB)</option>
                   </select>
                   {awardCriterion && (
                     <span className="text-[10px] text-muted-foreground whitespace-nowrap">
@@ -280,17 +317,17 @@ export function EvaluateBidsDialog({
                 </div>
               </div>
 
-              {selectedCriterion === 'MEARB' && (
+              {CRITERIA_SUPPORTING_WEIGHTS.has(selectedCriterion) && (
                 <div className="grid grid-cols-2 gap-3 pt-3 border-t border-default-200/70">
                   <div>
                     <Label className="text-[11px] font-bold text-default-800">
-                      Technical Weight (%) <span className="text-destructive">*</span>
+                      Technical Weight (60–85%) {selectedCriterion === 'MEARB' && <span className="text-destructive">*</span>}
                     </Label>
                     <Input
                       type="number"
-                      min="1"
-                      max="99"
-                      placeholder="e.g. 60"
+                      min="60"
+                      max="85"
+                      placeholder="e.g. 70"
                       value={techWeight}
                       onChange={(e) => setTechWeight(e.target.value)}
                       className="h-8 text-xs font-mono mt-1 bg-white"
@@ -298,22 +335,24 @@ export function EvaluateBidsDialog({
                   </div>
                   <div>
                     <Label className="text-[11px] font-bold text-default-800">
-                      Financial Weight (%) <span className="text-destructive">*</span>
+                      Financial Weight (15–40%) {selectedCriterion === 'MEARB' && <span className="text-destructive">*</span>}
                     </Label>
                     <Input
                       type="number"
-                      min="1"
-                      max="99"
-                      placeholder="e.g. 40"
+                      min="15"
+                      max="40"
+                      placeholder="e.g. 30"
                       value={finWeight}
                       onChange={(e) => setFinWeight(e.target.value)}
                       className="h-8 text-xs font-mono mt-1 bg-white"
                     />
                   </div>
                   <p className="text-[10px] text-muted-foreground col-span-2">
-                    {techWeight && finWeight
-                      ? `Weights must sum to exactly 100% (currently: ${(parseFloat(techWeight) || 0) + (parseFloat(finWeight) || 0)}%).`
-                      : 'Technical and Financial weights are required and must sum to exactly 100%.'}
+                    {selectedCriterion === 'MEARB'
+                      ? techWeight && finWeight
+                        ? `RA 12009 Sec. 61.3(b): 60%–85% Tech / 15%–40% Fin, sum = 100% (currently: ${(parseFloat(techWeight) || 0) + (parseFloat(finWeight) || 0)}%).`
+                        : 'RA 12009 Sec. 61.3(b): Technical (60%–85%) and Financial (15%–40%) weights are required and must sum to 100%.'
+                      : 'RA 12009 Sec. 62.2.1.2 (QCBE): Optional 60%–85% Tech / 15%–40% Fin weights (sum = 100%). Leave blank for QBE (pure technical score).'}
                   </p>
                 </div>
               )}
@@ -393,8 +432,8 @@ export function EvaluateBidsDialog({
                       </p>
                     </div>
 
-                    {/* Technical Score (for MEARB) */}
-                    {selectedCriterion === 'MEARB' ? (
+                    {/* Technical Score (for MEARB, MARB, HRRB, SRRB) */}
+                    {CRITERIA_REQUIRING_TECH_SCORE.has(selectedCriterion) ? (
                       <div className="space-y-1">
                         <Label htmlFor={`tech-score-${idx}`} className="text-xs font-bold text-default-900">
                           Technical / Quality Score (0–100) <span className="text-destructive">*</span>

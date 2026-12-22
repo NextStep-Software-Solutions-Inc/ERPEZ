@@ -158,6 +158,7 @@ export function DocumentPreviewDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        hiddenCloseIcon
         className="max-w-5xl w-[95vw] h-[88vh] p-0 flex flex-col gap-0 overflow-hidden z-[1000] border-default-200 bg-white shadow-2xl"
       >
         {/* Header */}

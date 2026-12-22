@@ -105,10 +105,31 @@ public class GetProcurementProjectsQueryHandler(IUnitOfWork unitOfWork, ISievePr
             .Select(g => new { ConsolidatedPRId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.ConsolidatedPRId, g => g.Count, cancellationToken);
 
+        var bidSubmissionCounts = await unitOfWork.BiddingSubmissionRepository.Query()
+            .Where(s => projectIds.Contains(s.ProcurementProjectId) && !s.IsDeleted)
+            .GroupBy(s => s.ProcurementProjectId)
+            .Select(g => new { ProjectId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.ProjectId, g => g.Count, cancellationToken);
+
+        var evaluatedProjectIds = (await unitOfWork.BiddingEvaluationRepository.Query()
+            .Where(e => projectIds.Contains(e.ProcurementProjectId) && !e.IsDeleted)
+            .Select(e => e.ProcurementProjectId)
+            .Distinct()
+            .ToListAsync(cancellationToken)).ToHashSet();
+
+        var awardedProjectIds = (await unitOfWork.BiddingAwardRecommendationRepository.Query()
+            .Where(r => projectIds.Contains(r.ProcurementProjectId) && !r.IsDeleted)
+            .Select(r => r.ProcurementProjectId)
+            .Distinct()
+            .ToListAsync(cancellationToken)).ToHashSet();
+
         entities = entities.Select(e => e with
         {
             ApplicantCount = applicationCounts.GetValueOrDefault(e.Id, 0) +
-                (e.ConsolidatedPRId.HasValue ? rfqBidCounts.GetValueOrDefault(e.ConsolidatedPRId.Value, 0) : 0)
+                (e.ConsolidatedPRId.HasValue ? rfqBidCounts.GetValueOrDefault(e.ConsolidatedPRId.Value, 0) : 0),
+            BidSubmissionCount = bidSubmissionCounts.GetValueOrDefault(e.Id, 0),
+            HasBiddingEvaluation = evaluatedProjectIds.Contains(e.Id),
+            HasAwardRecommendation = awardedProjectIds.Contains(e.Id)
         }).ToList();
 
         return new PaginatedApiResponse<ProcurementProjectResponse>(

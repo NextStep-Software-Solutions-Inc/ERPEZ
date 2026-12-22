@@ -302,10 +302,8 @@ public class EvaluateProjectBidsCommandHandlerTests
     }
 
     [Theory]
-    [InlineData("MARB", "The evaluation methodology for criterion 'MARB' is not currently implemented in the evaluation engine.")]
-    [InlineData("HRRB", "The evaluation methodology for criterion 'HRRB' is not currently implemented in the evaluation engine.")]
-    [InlineData("LCCRB", "The evaluation methodology for Life-Cycle Costing (LCCRB) is not currently implemented in the evaluation engine.")]
     [InlineData("UNSUPPORTED_XYZ", "Unsupported bid evaluation criterion 'UNSUPPORTED_XYZ'.")]
+    [InlineData("RANDOM_MODE", "Unsupported bid evaluation criterion 'RANDOM_MODE'.")]
     public async Task Handle_WhenAwardCriterionIsUnsupported_ThrowsValidationException(string criterion, string expectedMessage)
     {
         using var context = NoticeOfAwardTestHelpers.CreateInMemoryDbContext();
@@ -1071,5 +1069,264 @@ public class EvaluateProjectBidsCommandHandlerTests
         var actAlter = () => handler.Handle(alterWeightsCommand, CancellationToken.None);
         await actAlter.Should().ThrowAsync<FluentValidation.ValidationException>()
             .WithMessage("Cannot change MEARB weights after evaluation has been completed. Existing methodology is locked at 60% Technical / 40% Financial.");
+    }
+
+    [Theory]
+    [InlineData(50, 50)]
+    [InlineData(90, 10)]
+    [InlineData(55, 45)]
+    public async Task Handle_WhenMEARBWeightsExceedRA12009Bounds_ThrowsValidationException(decimal techWeight, decimal finWeight)
+    {
+        using var context = NoticeOfAwardTestHelpers.CreateInMemoryDbContext();
+        var uow = NoticeOfAwardTestHelpers.CreateUnitOfWork(context);
+
+        var project = new ProcurementProject
+        {
+            Id = Guid.NewGuid(),
+            Title = "MEARB Bounds Project",
+            ABC = 1_000_000m,
+            Status = "Posted",
+            CreatedBy = "Admin"
+        };
+        await context.ProcurementProjects!.AddAsync(project);
+        await context.SaveChangesAsync();
+
+        var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
+        var command = new EvaluateProjectBidsCommand
+        {
+            ProjectId = project.Id,
+            Request = new EvaluateProjectBidsRequest
+            {
+                AwardCriterion = "MEARB",
+                TechnicalWeight = techWeight,
+                FinancialWeight = finWeight,
+                Bidders = []
+            }
+        };
+
+        var act = () => handler.Handle(command, CancellationToken.None);
+
+        await act.Should().ThrowAsync<FluentValidation.ValidationException>()
+            .WithMessage("Under RA 12009 IRR, MEARB requires Financial Weight between 15% and 40% and Technical Weight between 60% and 85% (sum = 100%).");
+    }
+
+    [Fact]
+    public async Task Handle_WhenBidExceedsABC_AutoDisqualifiesOverABCBidder()
+    {
+        using var context = NoticeOfAwardTestHelpers.CreateInMemoryDbContext();
+        var uow = NoticeOfAwardTestHelpers.CreateUnitOfWork(context);
+
+        var project = new ProcurementProject
+        {
+            Id = Guid.NewGuid(),
+            Title = "ABC Ceiling Project",
+            ABC = 100_000m,
+            Status = "Posted",
+            CreatedBy = "Admin"
+        };
+        await context.ProcurementProjects!.AddAsync(project);
+
+        var s1 = new Supplier { Id = Guid.NewGuid(), Name = "Over ABC Bidder", CreatedBy = "Admin" };
+        var s2 = new Supplier { Id = Guid.NewGuid(), Name = "Within ABC Bidder", CreatedBy = "Admin" };
+        await context.Suppliers!.AddRangeAsync(s1, s2);
+
+        var sub1 = new BiddingSubmission { Id = Guid.NewGuid(), ProcurementProjectId = project.Id, SupplierId = s1.Id, OriginalProposedAmount = 105_000m, CreatedBy = "Admin" };
+        var sub2 = new BiddingSubmission { Id = Guid.NewGuid(), ProcurementProjectId = project.Id, SupplierId = s2.Id, OriginalProposedAmount = 98_000m, CreatedBy = "Admin" };
+        await context.BiddingSubmissions!.AddRangeAsync(sub1, sub2);
+
+        var open1 = new BidOpeningRecord { Id = Guid.NewGuid(), BiddingSubmissionId = sub1.Id, Envelope1Result = "Passed", Envelope2Opened = true, AsReadBidAmount = 105_000m, CreatedBy = "Admin" };
+        var open2 = new BidOpeningRecord { Id = Guid.NewGuid(), BiddingSubmissionId = sub2.Id, Envelope1Result = "Passed", Envelope2Opened = true, AsReadBidAmount = 98_000m, CreatedBy = "Admin" };
+        await context.BidOpeningRecords!.AddRangeAsync(open1, open2);
+        await context.SaveChangesAsync();
+
+        var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
+        var result = await handler.Handle(new EvaluateProjectBidsCommand
+        {
+            ProjectId = project.Id,
+            Request = new EvaluateProjectBidsRequest
+            {
+                AwardCriterion = "LCRB",
+                Bidders =
+                [
+                    new BidderEvaluationInput { BidOpeningRecordId = open1.Id, EvaluatedBidPrice = 105_000m, IsResponsive = true },
+                    new BidderEvaluationInput { BidOpeningRecordId = open2.Id, EvaluatedBidPrice = 98_000m, IsResponsive = true }
+                ]
+            }
+        }, CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+
+        var eval = await new GetProjectBidEvaluationQueryHandler(uow).Handle(new GetProjectBidEvaluationQuery(project.Id), CancellationToken.None);
+        eval.Data!.EvaluatedBids[0].SupplierId.Should().Be(s2.Id);
+        eval.Data.EvaluatedBids[0].IsResponsive.Should().BeTrue();
+        eval.Data.EvaluatedBids[0].Rank.Should().Be(1);
+
+        eval.Data.EvaluatedBids[1].SupplierId.Should().Be(s1.Id);
+        eval.Data.EvaluatedBids[1].IsResponsive.Should().BeFalse();
+        eval.Data.EvaluatedBids[1].Status.Should().Be("Disqualified");
+        eval.Data.EvaluatedBids[1].NonResponsiveReason.Should().Contain("exceeds Approved Budget for the Contract");
+    }
+
+    [Fact]
+    public async Task Handle_WhenMARB_RanksByHighestTechnicalScoreWithPriceTieBreaker()
+    {
+        using var context = NoticeOfAwardTestHelpers.CreateInMemoryDbContext();
+        var uow = NoticeOfAwardTestHelpers.CreateUnitOfWork(context);
+
+        var project = new ProcurementProject
+        {
+            Id = Guid.NewGuid(),
+            Title = "MARB Quality-First Project",
+            ABC = 500_000m,
+            Status = "Posted",
+            CreatedBy = "Admin"
+        };
+        await context.ProcurementProjects!.AddAsync(project);
+
+        var s1 = new Supplier { Id = Guid.NewGuid(), Name = "Highest Quality Co.", CreatedBy = "Admin" };
+        var s2 = new Supplier { Id = Guid.NewGuid(), Name = "Cheaper Lower Quality Co.", CreatedBy = "Admin" };
+        await context.Suppliers!.AddRangeAsync(s1, s2);
+
+        var sub1 = new BiddingSubmission { Id = Guid.NewGuid(), ProcurementProjectId = project.Id, SupplierId = s1.Id, OriginalProposedAmount = 490_000m, CreatedBy = "Admin" };
+        var sub2 = new BiddingSubmission { Id = Guid.NewGuid(), ProcurementProjectId = project.Id, SupplierId = s2.Id, OriginalProposedAmount = 400_000m, CreatedBy = "Admin" };
+        await context.BiddingSubmissions!.AddRangeAsync(sub1, sub2);
+
+        var open1 = new BidOpeningRecord { Id = Guid.NewGuid(), BiddingSubmissionId = sub1.Id, Envelope1Result = "Passed", Envelope2Opened = true, AsReadBidAmount = 490_000m, CreatedBy = "Admin" };
+        var open2 = new BidOpeningRecord { Id = Guid.NewGuid(), BiddingSubmissionId = sub2.Id, Envelope1Result = "Passed", Envelope2Opened = true, AsReadBidAmount = 400_000m, CreatedBy = "Admin" };
+        await context.BidOpeningRecords!.AddRangeAsync(open1, open2);
+        await context.SaveChangesAsync();
+
+        var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
+        var result = await handler.Handle(new EvaluateProjectBidsCommand
+        {
+            ProjectId = project.Id,
+            Request = new EvaluateProjectBidsRequest
+            {
+                AwardCriterion = "MARB",
+                Bidders =
+                [
+                    new BidderEvaluationInput { BidOpeningRecordId = open2.Id, EvaluatedBidPrice = 400_000m, TechnicalScore = 82m, IsResponsive = true },
+                    new BidderEvaluationInput { BidOpeningRecordId = open1.Id, EvaluatedBidPrice = 490_000m, TechnicalScore = 94m, IsResponsive = true }
+                ]
+            }
+        }, CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+
+        var eval = await new GetProjectBidEvaluationQueryHandler(uow).Handle(new GetProjectBidEvaluationQuery(project.Id), CancellationToken.None);
+        eval.Data!.AwardCriterion.Should().Be("MARB");
+        eval.Data.EvaluatedBids[0].SupplierId.Should().Be(s1.Id);
+        eval.Data.EvaluatedBids[0].Rank.Should().Be(1);
+        eval.Data.EvaluatedBids[0].TotalScore.Should().Be(94m);
+        eval.Data.EvaluatedBids[1].SupplierId.Should().Be(s2.Id);
+        eval.Data.EvaluatedBids[1].Rank.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Handle_WhenHRRB_WithQCBEWeights_CalculatesWeightedScoreCorrectly()
+    {
+        using var context = NoticeOfAwardTestHelpers.CreateInMemoryDbContext();
+        var uow = NoticeOfAwardTestHelpers.CreateUnitOfWork(context);
+
+        var project = new ProcurementProject
+        {
+            Id = Guid.NewGuid(),
+            Title = "Consulting HRRB QCBE Project",
+            ABC = 1_000_000m,
+            Status = "Posted",
+            CreatedBy = "Admin"
+        };
+        await context.ProcurementProjects!.AddAsync(project);
+
+        var s1 = new Supplier { Id = Guid.NewGuid(), Name = "Senior Consultants", CreatedBy = "Admin" };
+        var s2 = new Supplier { Id = Guid.NewGuid(), Name = "Budget Consultants", CreatedBy = "Admin" };
+        await context.Suppliers!.AddRangeAsync(s1, s2);
+
+        var sub1 = new BiddingSubmission { Id = Guid.NewGuid(), ProcurementProjectId = project.Id, SupplierId = s1.Id, OriginalProposedAmount = 900_000m, CreatedBy = "Admin" };
+        var sub2 = new BiddingSubmission { Id = Guid.NewGuid(), ProcurementProjectId = project.Id, SupplierId = s2.Id, OriginalProposedAmount = 800_000m, CreatedBy = "Admin" };
+        await context.BiddingSubmissions!.AddRangeAsync(sub1, sub2);
+
+        var open1 = new BidOpeningRecord { Id = Guid.NewGuid(), BiddingSubmissionId = sub1.Id, Envelope1Result = "Passed", Envelope2Opened = true, AsReadBidAmount = 900_000m, CreatedBy = "Admin" };
+        var open2 = new BidOpeningRecord { Id = Guid.NewGuid(), BiddingSubmissionId = sub2.Id, Envelope1Result = "Passed", Envelope2Opened = true, AsReadBidAmount = 800_000m, CreatedBy = "Admin" };
+        await context.BidOpeningRecords!.AddRangeAsync(open1, open2);
+        await context.SaveChangesAsync();
+
+        var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
+        var result = await handler.Handle(new EvaluateProjectBidsCommand
+        {
+            ProjectId = project.Id,
+            Request = new EvaluateProjectBidsRequest
+            {
+                AwardCriterion = "HRRB",
+                TechnicalWeight = 80m,
+                FinancialWeight = 20m,
+                Bidders =
+                [
+                    new BidderEvaluationInput { BidOpeningRecordId = open1.Id, EvaluatedBidPrice = 900_000m, TechnicalScore = 95m, IsResponsive = true },
+                    new BidderEvaluationInput { BidOpeningRecordId = open2.Id, EvaluatedBidPrice = 800_000m, TechnicalScore = 80m, IsResponsive = true }
+                ]
+            }
+        }, CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+
+        var eval = await new GetProjectBidEvaluationQueryHandler(uow).Handle(new GetProjectBidEvaluationQuery(project.Id), CancellationToken.None);
+        eval.Data!.AwardCriterion.Should().Be("HRRB");
+        eval.Data.TechnicalWeight.Should().Be(80m);
+        eval.Data.FinancialWeight.Should().Be(20m);
+        eval.Data.EvaluatedBids[0].SupplierId.Should().Be(s1.Id);
+        eval.Data.EvaluatedBids[0].Rank.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Handle_WhenLCCRB_RanksAscendingByLifeCycleCost()
+    {
+        using var context = NoticeOfAwardTestHelpers.CreateInMemoryDbContext();
+        var uow = NoticeOfAwardTestHelpers.CreateUnitOfWork(context);
+
+        var project = new ProcurementProject
+        {
+            Id = Guid.NewGuid(),
+            Title = "LCCRB Fleet Procurement",
+            ABC = 2_000_000m,
+            Status = "Posted",
+            CreatedBy = "Admin"
+        };
+        await context.ProcurementProjects!.AddAsync(project);
+
+        var s1 = new Supplier { Id = Guid.NewGuid(), Name = "Low Lifecycle Cost Co.", CreatedBy = "Admin" };
+        var s2 = new Supplier { Id = Guid.NewGuid(), Name = "High Lifecycle Cost Co.", CreatedBy = "Admin" };
+        await context.Suppliers!.AddRangeAsync(s1, s2);
+
+        var sub1 = new BiddingSubmission { Id = Guid.NewGuid(), ProcurementProjectId = project.Id, SupplierId = s1.Id, OriginalProposedAmount = 1_400_000m, CreatedBy = "Admin" };
+        var sub2 = new BiddingSubmission { Id = Guid.NewGuid(), ProcurementProjectId = project.Id, SupplierId = s2.Id, OriginalProposedAmount = 1_650_000m, CreatedBy = "Admin" };
+        await context.BiddingSubmissions!.AddRangeAsync(sub1, sub2);
+
+        var open1 = new BidOpeningRecord { Id = Guid.NewGuid(), BiddingSubmissionId = sub1.Id, Envelope1Result = "Passed", Envelope2Opened = true, AsReadBidAmount = 1_400_000m, CreatedBy = "Admin" };
+        var open2 = new BidOpeningRecord { Id = Guid.NewGuid(), BiddingSubmissionId = sub2.Id, Envelope1Result = "Passed", Envelope2Opened = true, AsReadBidAmount = 1_650_000m, CreatedBy = "Admin" };
+        await context.BidOpeningRecords!.AddRangeAsync(open1, open2);
+        await context.SaveChangesAsync();
+
+        var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
+        var result = await handler.Handle(new EvaluateProjectBidsCommand
+        {
+            ProjectId = project.Id,
+            Request = new EvaluateProjectBidsRequest
+            {
+                AwardCriterion = "LCCRB",
+                Bidders =
+                [
+                    new BidderEvaluationInput { BidOpeningRecordId = open2.Id, EvaluatedBidPrice = 1_650_000m, IsResponsive = true },
+                    new BidderEvaluationInput { BidOpeningRecordId = open1.Id, EvaluatedBidPrice = 1_400_000m, IsResponsive = true }
+                ]
+            }
+        }, CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+
+        var eval = await new GetProjectBidEvaluationQueryHandler(uow).Handle(new GetProjectBidEvaluationQuery(project.Id), CancellationToken.None);
+        eval.Data!.AwardCriterion.Should().Be("LCCRB");
+        eval.Data.EvaluatedBids[0].SupplierId.Should().Be(s1.Id);
+        eval.Data.EvaluatedBids[0].Rank.Should().Be(1);
     }
 }

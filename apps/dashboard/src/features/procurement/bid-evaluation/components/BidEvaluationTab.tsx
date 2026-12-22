@@ -85,6 +85,12 @@ export function BidEvaluationTab({
   const activeCriterion = evaluation?.awardCriterion ?? awardCriterion
   const activeTechWeight = evaluation?.technicalWeight ?? technicalWeight ?? null
   const activeFinWeight = evaluation?.financialWeight ?? financialWeight ?? null
+  const isQualityScoredCriterion = ['MEARB', 'MARB', 'HRRB', 'SRRB'].includes(activeCriterion)
+  const isWeightedCriterion =
+    activeCriterion === 'MEARB' ||
+    ((activeCriterion === 'HRRB' || activeCriterion === 'SRRB') &&
+      activeTechWeight != null &&
+      activeFinWeight != null)
 
   // Check if a winning bidder has been declared (Award Recommendation exists or a bidder passed Post-Qual)
   const isWinnerDeclared =
@@ -272,11 +278,15 @@ export function BidEvaluationTab({
                   <TableHead className="font-bold text-default-900">Submitted Amount</TableHead>
                   <TableHead className="font-bold text-default-900">As-Read Amount</TableHead>
                   <TableHead className="font-bold text-default-900 bg-primary/5">Evaluated Bid Price</TableHead>
-                  {activeCriterion === 'MEARB' && (
+                  {isQualityScoredCriterion && (
                     <>
                       <TableHead className="font-bold text-default-900">Technical Score</TableHead>
-                      <TableHead className="font-bold text-default-900">Financial Score (Norm.)</TableHead>
-                      <TableHead className="font-bold text-default-900 bg-purple-50">Weighted Total</TableHead>
+                      {isWeightedCriterion && (
+                        <TableHead className="font-bold text-default-900">Financial Score (Norm.)</TableHead>
+                      )}
+                      <TableHead className="font-bold text-default-900 bg-purple-50">
+                        {isWeightedCriterion ? 'Weighted Total' : 'Rating Score'}
+                      </TableHead>
                     </>
                   )}
                   <TableHead className="font-bold text-default-900">Responsiveness</TableHead>
@@ -309,7 +319,7 @@ export function BidEvaluationTab({
                           <span className="text-gray-400 font-medium italic text-xs">Disqualified</span>
                         ) : isRank1 ? (
                           <Badge color="success" className="font-bold px-2 py-0.5 text-xs shadow-sm">
-                            1st ({activeCriterion === 'LCRB' ? 'LCB' : 'MEARB'})
+                            1st ({activeCriterion === 'LCRB' ? 'LCB' : activeCriterion || 'Rank 1'})
                           </Badge>
                         ) : bid.rank === 2 ? (
                           <Badge color="info" className="font-bold px-2 py-0.5 text-xs">
@@ -345,19 +355,21 @@ export function BidEvaluationTab({
                         {formatCurrency(bid.evaluatedBidPrice)}
                       </TableCell>
 
-                      {/* MEARB columns */}
-                      {activeCriterion === 'MEARB' && (
+                      {/* Quality / Weighted score columns */}
+                      {isQualityScoredCriterion && (
                         <>
                           <TableCell className="text-xs font-mono text-default-800">
                             {bid.technicalScore !== null && bid.technicalScore !== undefined
                               ? `${bid.technicalScore.toFixed(2)} pts`
                               : '-'}
                           </TableCell>
-                          <TableCell className="text-xs font-mono text-default-800">
-                            {bid.normalizedFinancialScore !== null && bid.normalizedFinancialScore !== undefined
-                              ? `${bid.normalizedFinancialScore.toFixed(2)} pts`
-                              : '-'}
-                          </TableCell>
+                          {isWeightedCriterion && (
+                            <TableCell className="text-xs font-mono text-default-800">
+                              {bid.normalizedFinancialScore !== null && bid.normalizedFinancialScore !== undefined
+                                ? `${bid.normalizedFinancialScore.toFixed(2)} pts`
+                                : '-'}
+                            </TableCell>
+                          )}
                           <TableCell className="text-xs font-mono font-extrabold text-purple-700 bg-purple-50">
                             {bid.totalScore !== null && bid.totalScore !== undefined
                               ? `${bid.totalScore.toFixed(2)}%`

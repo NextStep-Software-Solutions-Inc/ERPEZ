@@ -2,7 +2,7 @@ export type BidStatus = 'Ranked' | 'LCB_Notified' | 'Under_PostQual' | 'LCRB' | 
 
 export type GoverningLaw = 'RA_9184' | 'RA_12009';
 
-export type AwardCriterion = 'LCRB' | 'MEARB';
+export type AwardCriterion = 'LCRB' | 'MEARB' | 'MARB' | 'HRRB' | 'SRRB' | 'LCCRB';
 
 export interface ComplianceEvent {
   timestamp: string;

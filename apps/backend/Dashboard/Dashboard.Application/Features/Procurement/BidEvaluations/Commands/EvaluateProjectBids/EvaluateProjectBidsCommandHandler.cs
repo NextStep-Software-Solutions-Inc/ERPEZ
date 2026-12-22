@@ -54,7 +54,11 @@ public class EvaluateProjectBidsCommandHandler(
             throw new FluentValidation.ValidationException("Bid evaluation criterion has not been established for this procurement project.");
         }
 
-        var criterion = command.Request.AwardCriterion.Trim();
+        var criterion = command.Request.AwardCriterion.Trim().ToUpperInvariant();
+        if (criterion == "MARB_HRRB_SRRB")
+        {
+            criterion = "MARB";
+        }
 
         // 3. Validate against project procurement mode / category
         var mode = project.ProcurementModeId.HasValue
@@ -66,21 +70,26 @@ public class EvaluateProjectBidsCommandHandler(
             mode.Name.Contains("Consulting", StringComparison.OrdinalIgnoreCase)
         );
 
-        if (isConsulting && string.Equals(criterion, "LCRB", StringComparison.OrdinalIgnoreCase))
+        if (isConsulting && criterion == "LCRB")
         {
             throw new FluentValidation.ValidationException("Lowest Calculated Responsive Bid (LCRB) is not applicable to Consulting Services.");
         }
 
-        var isLcrb = string.Equals(criterion, "LCRB", StringComparison.OrdinalIgnoreCase);
-        var isMearb = string.Equals(criterion, "MEARB", StringComparison.OrdinalIgnoreCase);
-        var isMarbOrHrrb = string.Equals(criterion, "MARB", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(criterion, "HRRB", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(criterion, "MARB_HRRB_SRRB", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(criterion, "SRRB", StringComparison.OrdinalIgnoreCase);
-        var isLccrb = string.Equals(criterion, "LCCRB", StringComparison.OrdinalIgnoreCase);
+        var isLcrb = criterion == "LCRB";
+        var isMearb = criterion == "MEARB";
+        var isMarb = criterion == "MARB";
+        var isHrrb = criterion == "HRRB";
+        var isSrrb = criterion == "SRRB";
+        var isLccrb = criterion == "LCCRB";
+
+        if (!isLcrb && !isMearb && !isMarb && !isHrrb && !isSrrb && !isLccrb)
+        {
+            throw new FluentValidation.ValidationException($"Unsupported bid evaluation criterion '{command.Request.AwardCriterion.Trim()}'.");
+        }
 
         decimal? techWeight = null;
         decimal? finWeight = null;
+        var hasWeightedScoring = isMearb || ((isHrrb || isSrrb) && (command.Request.TechnicalWeight.HasValue || command.Request.FinancialWeight.HasValue));
 
         if (isMearb)
         {
@@ -93,17 +102,16 @@ public class EvaluateProjectBidsCommandHandler(
             techWeight = command.Request.TechnicalWeight.Value;
             finWeight = command.Request.FinancialWeight.Value;
         }
-        else if (isMarbOrHrrb)
+        else if (hasWeightedScoring)
         {
-            throw new FluentValidation.ValidationException($"The evaluation methodology for criterion '{criterion}' is not currently implemented in the evaluation engine.");
-        }
-        else if (isLccrb)
-        {
-            throw new FluentValidation.ValidationException("The evaluation methodology for Life-Cycle Costing (LCCRB) is not currently implemented in the evaluation engine.");
-        }
-        else if (!isLcrb)
-        {
-            throw new FluentValidation.ValidationException($"Unsupported bid evaluation criterion '{criterion}'.");
+            if (!command.Request.TechnicalWeight.HasValue || !command.Request.FinancialWeight.HasValue ||
+                command.Request.TechnicalWeight.Value + command.Request.FinancialWeight.Value != 100m)
+            {
+                throw new FluentValidation.ValidationException($"{criterion} (QCBE) requires valid Technical and Financial weights that sum to 100%.");
+            }
+
+            techWeight = command.Request.TechnicalWeight.Value;
+            finWeight = command.Request.FinancialWeight.Value;
         }
 
         // Safeguard: Prevent changing AwardCriterion, TechnicalWeight, or FinancialWeight after a completed evaluation
@@ -115,14 +123,21 @@ public class EvaluateProjectBidsCommandHandler(
                     $"Cannot change evaluation criterion from '{evaluation.AwardCriterion}' to '{criterion}' for a completed bid evaluation.");
             }
 
-            if (isMearb)
+            if (hasWeightedScoring)
             {
                 if (evaluation.TechnicalWeight != techWeight || evaluation.FinancialWeight != finWeight)
                 {
                     throw new FluentValidation.ValidationException(
-                        $"Cannot change MEARB weights after evaluation has been completed. Existing methodology is locked at {evaluation.TechnicalWeight}% Technical / {evaluation.FinancialWeight}% Financial.");
+                        $"Cannot change {criterion} weights after evaluation has been completed. Existing methodology is locked at {evaluation.TechnicalWeight}% Technical / {evaluation.FinancialWeight}% Financial.");
                 }
             }
+        }
+
+        // RA 12009 IRR Sec. 61.3(b) (MEARB) & Sec. 62.2.1.2 (QCBE): Financial weight 15%–40%, Technical weight 60%–85%
+        if (hasWeightedScoring && (finWeight!.Value < 15m || finWeight.Value > 40m || techWeight!.Value < 60m || techWeight.Value > 85m))
+        {
+            throw new FluentValidation.ValidationException(
+                $"Under RA 12009 IRR, {criterion} requires Financial Weight between 15% and 40% and Technical Weight between 60% and 85% (sum = 100%).");
         }
 
         // 4. Validate bidders presence
@@ -155,23 +170,41 @@ public class EvaluateProjectBidsCommandHandler(
         }
 
         // Perform calculation and ranking
-        var evaluatedRows = new List<(BidderEvaluationInput Input, BidOpeningRecord Record, decimal? TechScore, decimal? NormFinScore, decimal? TotalScore, int Rank)>();
+        // RA 12009 IRR: Any financial bid exceeding the Approved Budget for the Contract (ABC) is automatically disqualified.
+        var evaluatedRows = new List<(BidderEvaluationInput Input, BidOpeningRecord Record, decimal? TechScore, decimal? NormFinScore, decimal? TotalScore, int Rank, bool EffectiveResponsive, string? EffectiveNonResponsiveReason)>();
 
-        var responsiveInputs = command.Request.Bidders.Where(b => b.IsResponsive).ToList();
-        var nonResponsiveInputs = command.Request.Bidders.Where(b => !b.IsResponsive).ToList();
+        var responsiveInputs = new List<BidderEvaluationInput>();
+        var nonResponsiveInputs = new List<(BidderEvaluationInput Input, string? Reason)>();
+
+        foreach (var b in command.Request.Bidders)
+        {
+            if (!b.IsResponsive)
+            {
+                nonResponsiveInputs.Add((b, b.NonResponsiveReason));
+            }
+            else if (project.ABC > 0m && b.EvaluatedBidPrice > project.ABC)
+            {
+                nonResponsiveInputs.Add((b, $"Bid price (₱{b.EvaluatedBidPrice:N2}) exceeds Approved Budget for the Contract (ABC: ₱{project.ABC:N2})."));
+            }
+            else
+            {
+                responsiveInputs.Add(b);
+            }
+        }
+
+        var requiresTechScore = isMearb || isMarb || isHrrb || isSrrb;
 
         if (responsiveInputs.Count > 0)
         {
-            if (isMearb)
+            if (requiresTechScore)
             {
-                // Explicit technical score validation for MEARB
                 foreach (var input in responsiveInputs)
                 {
                     if (!input.TechnicalScore.HasValue)
                     {
                         var record = validOpeningRecords[input.BidOpeningRecordId];
                         var supplierName = record.BiddingSubmission?.Supplier?.Name ?? "Responsive bidder";
-                        throw new FluentValidation.ValidationException($"Technical score is required for all responsive bidders under MEARB evaluation. Missing score for bidder '{supplierName}'.");
+                        throw new FluentValidation.ValidationException($"Technical score is required for all responsive bidders under {criterion} evaluation. Missing score for bidder '{supplierName}'.");
                     }
 
                     if (input.TechnicalScore.Value < 0m || input.TechnicalScore.Value > 100m)
@@ -181,7 +214,12 @@ public class EvaluateProjectBidsCommandHandler(
                         throw new FluentValidation.ValidationException($"Technical score for bidder '{supplierName}' must be between 0 and 100.");
                     }
                 }
+            }
 
+            if (hasWeightedScoring)
+            {
+                // MEARB (RA 12009 Sec. 61.3(b)) & HRRB/SRRB QCBE (RA 12009 Sec. 62.2.1.2):
+                // Sf = (Fl / F) * 100, S = (St * Wt) + (Sf * Wf), ranked descending by S (tie-break: lowest price)
                 var lowestPrice = responsiveInputs.Min(b => b.EvaluatedBidPrice);
                 if (lowestPrice <= 0) lowestPrice = 1;
 
@@ -193,17 +231,40 @@ public class EvaluateProjectBidsCommandHandler(
                     var total = Math.Round((tech * (techWeight!.Value / 100m)) + (normFin * (finWeight!.Value / 100m)), 2);
 
                     return (Input: input, Record: record, TechScore: (decimal?)tech, NormFinScore: (decimal?)normFin, TotalScore: (decimal?)total);
-                }).OrderByDescending(x => x.TotalScore).ToList();
+                })
+                .OrderByDescending(x => x.TotalScore)
+                .ThenBy(x => x.Input.EvaluatedBidPrice)
+                .ToList();
 
                 for (int i = 0; i < scoredList.Count; i++)
                 {
                     var item = scoredList[i];
-                    evaluatedRows.Add((item.Input, item.Record, item.TechScore, item.NormFinScore, item.TotalScore, i + 1));
+                    evaluatedRows.Add((item.Input, item.Record, item.TechScore, item.NormFinScore, item.TotalScore, i + 1, true, null));
+                }
+            }
+            else if (isMarb || isHrrb || isSrrb)
+            {
+                // MARB (Goods/Infra Quality-First) & HRRB/SRRB QBE (Consulting Quality-Based):
+                // Ranked descending by TechnicalScore (tie-break: lowest EvaluatedBidPrice), all <= ABC
+                var scoredList = responsiveInputs.Select(input =>
+                {
+                    var record = validOpeningRecords[input.BidOpeningRecordId];
+                    var tech = Math.Round(input.TechnicalScore!.Value, 2);
+                    return (Input: input, Record: record, TechScore: (decimal?)tech);
+                })
+                .OrderByDescending(x => x.TechScore)
+                .ThenBy(x => x.Input.EvaluatedBidPrice)
+                .ToList();
+
+                for (int i = 0; i < scoredList.Count; i++)
+                {
+                    var item = scoredList[i];
+                    evaluatedRows.Add((item.Input, item.Record, item.TechScore, null, item.TechScore, i + 1, true, null));
                 }
             }
             else
             {
-                // LCRB: Ascending by EvaluatedBidPrice
+                // LCRB & LCCRB: Ascending by EvaluatedBidPrice (or Total Life-Cycle Cost), all <= ABC
                 var sortedList = responsiveInputs
                     .Select(input => (Input: input, Record: validOpeningRecords[input.BidOpeningRecordId]))
                     .OrderBy(x => x.Input.EvaluatedBidPrice)
@@ -212,17 +273,17 @@ public class EvaluateProjectBidsCommandHandler(
                 for (int i = 0; i < sortedList.Count; i++)
                 {
                     var item = sortedList[i];
-                    evaluatedRows.Add((item.Input, item.Record, null, null, null, i + 1));
+                    evaluatedRows.Add((item.Input, item.Record, null, null, null, i + 1, true, null));
                 }
             }
         }
 
-        // Append non-responsive bidders at the end
+        // Append non-responsive / over-ABC bidders at the end
         int nextRank = evaluatedRows.Count + 1;
-        foreach (var nonResp in nonResponsiveInputs)
+        foreach (var (nonResp, reason) in nonResponsiveInputs)
         {
             var record = validOpeningRecords[nonResp.BidOpeningRecordId];
-            evaluatedRows.Add((nonResp, record, nonResp.TechnicalScore, null, null, nextRank++));
+            evaluatedRows.Add((nonResp, record, nonResp.TechnicalScore, null, null, nextRank++, false, reason));
         }
 
         var actorName = currentUserService.Name ?? currentUserService.Username ?? "BAC Evaluation Committee";
@@ -234,7 +295,7 @@ public class EvaluateProjectBidsCommandHandler(
             evaluation = new BiddingEvaluation
             {
                 ProcurementProjectId = command.ProjectId,
-                AwardCriterion = isMearb ? "MEARB" : "LCRB",
+                AwardCriterion = criterion,
                 TechnicalWeight = techWeight,
                 FinancialWeight = finWeight,
                 Status = "Completed",
@@ -249,7 +310,7 @@ public class EvaluateProjectBidsCommandHandler(
         }
         else
         {
-            evaluation.AwardCriterion = isMearb ? "MEARB" : "LCRB";
+            evaluation.AwardCriterion = criterion;
             evaluation.TechnicalWeight = techWeight;
             evaluation.FinancialWeight = finWeight;
             evaluation.Status = "Completed";
@@ -269,8 +330,8 @@ public class EvaluateProjectBidsCommandHandler(
             var evaluatedBid = evaluation.EvaluatedBids
                 .FirstOrDefault(b => b.SupplierId == supplierId);
 
-            var status = !row.Input.IsResponsive 
-                ? "Disqualified" 
+            var status = !row.EffectiveResponsive
+                ? "Disqualified"
                 : (evaluatedBid?.Status ?? "Ranked");
 
             if (evaluatedBid == null)
@@ -286,8 +347,8 @@ public class EvaluateProjectBidsCommandHandler(
                     TotalScore = row.TotalScore,
                     Rank = row.Rank,
                     Status = status,
-                    IsResponsive = row.Input.IsResponsive,
-                    NonResponsiveReason = row.Input.NonResponsiveReason,
+                    IsResponsive = row.EffectiveResponsive,
+                    NonResponsiveReason = row.EffectiveNonResponsiveReason,
                     CreatedBy = actorName
                 };
 
@@ -302,14 +363,14 @@ public class EvaluateProjectBidsCommandHandler(
                 evaluatedBid.TotalScore = row.TotalScore;
                 evaluatedBid.Rank = row.Rank;
                 evaluatedBid.Status = status;
-                evaluatedBid.IsResponsive = row.Input.IsResponsive;
-                evaluatedBid.NonResponsiveReason = row.Input.NonResponsiveReason;
+                evaluatedBid.IsResponsive = row.EffectiveResponsive;
+                evaluatedBid.NonResponsiveReason = row.EffectiveNonResponsiveReason;
                 evaluatedBid.UpdatedAt = DateTime.UtcNow;
                 evaluatedBid.UpdatedBy = actorName;
             }
 
             // Auto-initialize Post-Qualification record for Rank #1 if not present
-            if (row.Rank == 1 && row.Input.IsResponsive && evaluatedBid.PostQualification == null)
+            if (row.Rank == 1 && row.EffectiveResponsive && evaluatedBid.PostQualification == null)
             {
                 evaluatedBid.PostQualification = new BiddingPostQualification
                 {

@@ -23,6 +23,9 @@ public record ProcurementProjectResponse
     public int AppItemCount { get; init; }
     public decimal SumABC { get; init; }
     public int ApplicantCount { get; init; }
+    public int BidSubmissionCount { get; init; }
+    public bool HasBiddingEvaluation { get; init; }
+    public bool HasAwardRecommendation { get; init; }
     public bool HasRFQ { get; init; }
     public bool HasApprovedRFQ { get; init; }
     public int RFQCount { get; init; }
