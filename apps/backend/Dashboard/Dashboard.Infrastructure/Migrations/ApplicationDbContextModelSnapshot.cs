@@ -12484,6 +12484,150 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.ToTable("SupplierBidItems", "procurement");
                 });
 
+            modelBuilder.Entity("ERPEZ.Domain.Entities.Storage.StoredFileMetadata", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AccessScope")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("BlobPath")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<DateTime?>("CleanupClaimExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CleanupClaimToken")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ConfidentialityLevel")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ContainerName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DeletedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LifecycleStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<Guid?>("OwnerResourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OwnerResourceType")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("PromotedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("PromotionStartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PublicUploadProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("PublicUploadTokenConsumedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PublicUploadTokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Sha256Checksum")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("StorageProvider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("UploadedBySub")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublicUploadTokenHash")
+                        .HasDatabaseName("IX_StoredFileMetadata_PublicUploadTokenHash")
+                        .HasFilter("\"PublicUploadTokenHash\" IS NOT NULL");
+
+                    b.HasIndex("ContainerName", "BlobPath")
+                        .IsUnique()
+                        .HasDatabaseName("UX_StoredFileMetadata_Container_BlobPath_Active")
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.HasIndex("LifecycleStatus", "ExpiresAtUtc")
+                        .HasDatabaseName("IX_StoredFileMetadata_Lifecycle_Expiry");
+
+                    b.HasIndex("TenantId", "OwnerResourceType", "OwnerResourceId")
+                        .HasDatabaseName("IX_StoredFileMetadata_Tenant_OwnerResource");
+
+                    b.ToTable("StoredFileMetadata", "storage", t =>
+                        {
+                            t.HasCheckConstraint("CK_StoredFileMetadata_TenantInvariant", "(\"TenantId\" IS NOT NULL) OR (\"AccessScope\" = 'GlobalTemplate') OR (\"LifecycleStatus\" = 'QuarantinedLegacy')");
+                        });
+                });
+
             modelBuilder.Entity("KPISDG", b =>
                 {
                     b.Property<Guid>("KPIsId")
