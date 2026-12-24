@@ -25,7 +25,7 @@ public record SubmitPublicApplicationCommand(
     List<PublicItemBidDto>? ItemBids = null
 ) : IRequest<ApiResponse<Guid>>;
 
-public record ApplicationDocumentUploadItem(Guid ChecklistItemId, Guid FileId);
+public record ApplicationDocumentUploadItem(Guid ChecklistItemId, Guid FileId, string? UploadToken = null);
 
 public record PublicItemBidDto(
     Guid RFQItemId,
@@ -33,5 +33,6 @@ public record PublicItemBidDto(
     string? Brand = null,
     string? Model = null,
     string? Color = null,
-    Guid? BrochureFileId = null
+    Guid? BrochureFileId = null,
+    string? BrochureUploadToken = null
 );

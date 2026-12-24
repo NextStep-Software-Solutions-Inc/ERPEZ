@@ -1,5 +1,7 @@
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Entities.Procurement;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -9,7 +11,10 @@ using System.Text.RegularExpressions;
 
 namespace ERPEZ.Application.Features.Procurement.AOBs.Commands.SubmitSupplierBid;
 
-public class SubmitSupplierBidCommandHandler(IUnitOfWork unitOfWork, IFileStorageService? fileStorageService = null)
+public class SubmitSupplierBidCommandHandler(
+    IUnitOfWork unitOfWork,
+    IFileStorageService? fileStorageService = null,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<SubmitSupplierBidCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(SubmitSupplierBidCommand request, CancellationToken cancellationToken)
@@ -76,16 +81,18 @@ public class SubmitSupplierBidCommandHandler(IUnitOfWork unitOfWork, IFileStorag
             var brochureId = item.BrochureFileId;
 
             // Automatically promote brochure from temp to permanent storage so it is not purged by TempFileCleanupService
-            if (fileStorageService != null)
+            if (fileRegistryService != null || fileStorageService != null)
             {
                 if (brochureId.HasValue && brochureId.Value != Guid.Empty)
                 {
                     try
                     {
-                        var (promotedUrl, _) = await fileStorageService.PromoteFileAsync(brochureId.Value, cancellationToken);
+                        var (promotedUrl, _) = fileRegistryService != null
+                            ? await fileRegistryService.PromoteWorkflowFileAsync(brochureId.Value, FileAccessScope.TenantInternal, FileConfidentialityLevel.Confidential, "SupplierBid", rfq.Id, cancellationToken)
+                            : await fileStorageService!.PromoteFileAsync(brochureId.Value, cancellationToken);
                         brochureUrl = promotedUrl;
                     }
-                    catch
+                    catch (Exception ex) when (ex is not UnauthorizedAccessException and not InvalidOperationException)
                     {
                         // File may already be promoted
                     }
@@ -98,10 +105,12 @@ public class SubmitSupplierBidCommandHandler(IUnitOfWork unitOfWork, IFileStorag
                         brochureId = parsedId;
                         try
                         {
-                            var (promotedUrl, _) = await fileStorageService.PromoteFileAsync(parsedId, cancellationToken);
+                            var (promotedUrl, _) = fileRegistryService != null
+                                ? await fileRegistryService.PromoteWorkflowFileAsync(parsedId, FileAccessScope.TenantInternal, FileConfidentialityLevel.Confidential, "SupplierBid", rfq.Id, cancellationToken)
+                                : await fileStorageService!.PromoteFileAsync(parsedId, cancellationToken);
                             brochureUrl = promotedUrl;
                         }
-                        catch
+                        catch (Exception ex) when (ex is not UnauthorizedAccessException and not InvalidOperationException)
                         {
                             // File may already be promoted
                         }
@@ -131,17 +140,19 @@ public class SubmitSupplierBidCommandHandler(IUnitOfWork unitOfWork, IFileStorag
             .FirstOrDefaultAsync(sb => sb.RFQId == request.RFQId && sb.SupplierId == request.SupplierId, cancellationToken);
 
         var cleanQuotationDoc = !string.IsNullOrWhiteSpace(request.QuotationDocumentUrl) ? request.QuotationDocumentUrl.Trim() : null;
-        if (fileStorageService != null && !string.IsNullOrWhiteSpace(cleanQuotationDoc))
+        if ((fileRegistryService != null || fileStorageService != null) && !string.IsNullOrWhiteSpace(cleanQuotationDoc))
         {
             var match = Regex.Match(cleanQuotationDoc, @"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
             if (match.Success && Guid.TryParse(match.Value, out var parsedDocId))
             {
                 try
                 {
-                    var (promotedUrl, _) = await fileStorageService.PromoteFileAsync(parsedDocId, cancellationToken);
+                    var (promotedUrl, _) = fileRegistryService != null
+                        ? await fileRegistryService.PromoteWorkflowFileAsync(parsedDocId, FileAccessScope.TenantInternal, FileConfidentialityLevel.Confidential, "SupplierBid", rfq.Id, cancellationToken)
+                        : await fileStorageService!.PromoteFileAsync(parsedDocId, cancellationToken);
                     cleanQuotationDoc = promotedUrl;
                 }
-                catch
+                catch (Exception ex) when (ex is not UnauthorizedAccessException and not InvalidOperationException)
                 {
                     // File may already be promoted
                 }

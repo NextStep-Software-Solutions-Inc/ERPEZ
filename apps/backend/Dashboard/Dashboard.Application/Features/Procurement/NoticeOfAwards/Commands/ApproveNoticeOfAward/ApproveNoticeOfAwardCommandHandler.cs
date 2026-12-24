@@ -2,7 +2,9 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using ERPEZ.Application.Features.Procurement.NoticeOfAwards.Utils;
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Entities.Procurement;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -10,7 +12,9 @@ using MediatR;
 
 namespace ERPEZ.Application.Features.Procurement.NoticeOfAwards.Commands.ApproveNoticeOfAward;
 
-public class ApproveNoticeOfAwardCommandHandler(IUnitOfWork unitOfWork)
+public class ApproveNoticeOfAwardCommandHandler(
+    IUnitOfWork unitOfWork,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<ApproveNoticeOfAwardCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(ApproveNoticeOfAwardCommand command, CancellationToken cancellationToken)
@@ -50,6 +54,17 @@ public class ApproveNoticeOfAwardCommandHandler(IUnitOfWork unitOfWork)
         noa.ApprovedAt = now;
         noa.IssuedAt = now;
         noa.ReceivedAt = null;
+        if (req.SignedDocumentFileId.HasValue && req.SignedDocumentFileId.Value != Guid.Empty && fileRegistryService != null)
+        {
+            await fileRegistryService.PromoteWorkflowFileAsync(
+                req.SignedDocumentFileId.Value,
+                FileAccessScope.TenantInternal,
+                FileConfidentialityLevel.Confidential,
+                "NoticeOfAward",
+                noa.Id,
+                cancellationToken);
+        }
+
         noa.SignedDocumentFileId = req.SignedDocumentFileId;
         noa.SignedDocumentFileName = req.SignedDocumentFileName;
         noa.PhilGEPSPostedAt = req.PhilGEPSPostedAt;

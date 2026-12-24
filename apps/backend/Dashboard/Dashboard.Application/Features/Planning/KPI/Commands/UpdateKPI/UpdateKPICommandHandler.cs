@@ -1,3 +1,6 @@
+using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -6,7 +9,10 @@ using MediatR;
 
 namespace ERPEZ.Application.Features.Planning.KPI.Commands.UpdateKPI;
 
-public class UpdateKPICommandHandler(IUnitOfWork unitOfWork) : IRequestHandler<UpdateKPICommand, ApiResponse<Unit>>
+public class UpdateKPICommandHandler(
+    IUnitOfWork unitOfWork,
+    IFileStorageService? fileStorageService = null,
+    IFileRegistryService? fileRegistryService = null) : IRequestHandler<UpdateKPICommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(UpdateKPICommand request, CancellationToken cancellationToken)
     {
@@ -279,7 +285,11 @@ public class UpdateKPICommandHandler(IUnitOfWork unitOfWork) : IRequestHandler<U
                     string? url = null;
                     if (movRequest.FileId.HasValue)
                     {
-                        var (promotedUrl, _) = await fileStorageService.PromoteFileAsync(movRequest.FileId.Value, cancellationToken);
+                        var (promotedUrl, _) = fileRegistryService != null
+                            ? await fileRegistryService.PromoteWorkflowFileAsync(movRequest.FileId.Value, FileAccessScope.TenantInternal, FileConfidentialityLevel.Internal, "KPIModeOfVerification", kpi.Id, cancellationToken)
+                            : fileStorageService != null
+                                ? await fileStorageService.PromoteFileAsync(movRequest.FileId.Value, cancellationToken)
+                                : ($"/files/download/{movRequest.FileId.Value}", string.Empty);
                         url = promotedUrl;
                     }
 

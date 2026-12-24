@@ -2,11 +2,16 @@ using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Domain.Entities.Storage;
 using MediatR;
 
 namespace ERPEZ.Application.Features.Planning.ProcurementItem.Commands.UpdateProcurementItem;
 
-public class UpdateProcurementItemCommandHandler(IUnitOfWork unitOfWork, IFileStorageService fileStorageService)
+public class UpdateProcurementItemCommandHandler(
+    IUnitOfWork unitOfWork,
+    IFileStorageService fileStorageService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<UpdateProcurementItemCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(UpdateProcurementItemCommand request, CancellationToken cancellationToken)
@@ -44,7 +49,9 @@ public class UpdateProcurementItemCommandHandler(IUnitOfWork unitOfWork, IFileSt
         // ← promote new image if a new file was uploaded
         if (request.ImageFileId.HasValue)
         {
-            var (promotedUrl, _) = await fileStorageService.PromoteFileAsync(request.ImageFileId.Value, cancellationToken);
+            var (promotedUrl, _) = fileRegistryService != null
+                ? await fileRegistryService.PromoteWorkflowFileAsync(request.ImageFileId.Value, FileAccessScope.TenantInternal, FileConfidentialityLevel.Internal, "ProcurementItem", entity.Id, cancellationToken)
+                : await fileStorageService.PromoteFileAsync(request.ImageFileId.Value, cancellationToken);
             entity.ImageURL = promotedUrl;
         }
 

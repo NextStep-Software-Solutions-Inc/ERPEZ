@@ -444,17 +444,17 @@ export function BACApplicationForm({
 
       // 1. Upload required checklist documents (executed ONLY after pre-flight validation succeeds)
       const uploadPromises = uploadedFiles.map(async (uf) => {
-        const fileId = await uploadMutation.mutateAsync(uf.file)
-        return { checklistItemId: uf.documentId, fileId }
+        const uploaded = await uploadMutation.mutateAsync({ file: uf.file, projectId: project.id })
+        return { checklistItemId: uf.documentId, fileId: uploaded.fileId, uploadToken: uploaded.uploadToken }
       })
       const uploadedDocs = await Promise.all(uploadPromises)
 
       // 2. Upload per-item brochures if attached
-      const itemBrochureFileIds: Record<string, string> = {}
+      const itemBrochureUploads: Record<string, { fileId: string; uploadToken?: string }> = {}
       for (const [itemId, file] of Object.entries(itemBrochures)) {
         if (file) {
-          const fileId = await uploadMutation.mutateAsync(file)
-          itemBrochureFileIds[itemId] = fileId
+          const uploaded = await uploadMutation.mutateAsync({ file, projectId: project.id })
+          itemBrochureUploads[itemId] = { fileId: uploaded.fileId, uploadToken: uploaded.uploadToken }
         }
       }
 
@@ -468,7 +468,8 @@ export function BACApplicationForm({
                 unitPrice: roundToCentavos(Number(state?.unitPrice || 0)),
                 brand: state?.brand?.trim() || null,
                 model: state?.model?.trim() || null,
-                brochureFileId: itemBrochureFileIds[item.id] || null,
+                brochureFileId: itemBrochureUploads[item.id]?.fileId || null,
+                brochureUploadToken: itemBrochureUploads[item.id]?.uploadToken || null,
               }
             })
           : undefined

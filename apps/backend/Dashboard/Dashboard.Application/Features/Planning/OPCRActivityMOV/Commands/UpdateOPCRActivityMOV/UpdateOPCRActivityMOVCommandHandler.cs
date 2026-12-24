@@ -1,4 +1,6 @@
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -6,7 +8,10 @@ using MediatR;
 
 namespace ERPEZ.Application.Features.Planning.OPCRActivityMOV.Commands.UpdateOPCRActivityMOV;
 
-public class UpdateOPCRActivityMOVCommandHandler(IUnitOfWork unitOfWork, IFileStorageService fileStorageService)
+public class UpdateOPCRActivityMOVCommandHandler(
+    IUnitOfWork unitOfWork,
+    IFileStorageService fileStorageService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<UpdateOPCRActivityMOVCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(UpdateOPCRActivityMOVCommand request, CancellationToken cancellationToken)
@@ -20,7 +25,9 @@ public class UpdateOPCRActivityMOVCommandHandler(IUnitOfWork unitOfWork, IFileSt
         // Update file if FileId is provided
         if (dto.FileId.HasValue)
         {
-            var (url, _) = await fileStorageService.PromoteFileAsync(dto.FileId.Value, cancellationToken);
+            var (url, _) = fileRegistryService != null
+                ? await fileRegistryService.PromoteWorkflowFileAsync(dto.FileId.Value, FileAccessScope.TenantInternal, FileConfidentialityLevel.Internal, "OPCRActivityMOV", mov.Id, cancellationToken)
+                : await fileStorageService.PromoteFileAsync(dto.FileId.Value, cancellationToken);
 
             // Extract filename from the URL (blob name format: {fileId}_{filename})
             var blobName = url.Split('/').Last();

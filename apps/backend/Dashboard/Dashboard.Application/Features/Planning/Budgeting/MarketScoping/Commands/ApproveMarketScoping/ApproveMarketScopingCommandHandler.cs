@@ -1,5 +1,7 @@
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Entities.Planning;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -10,7 +12,8 @@ namespace ERPEZ.Application.Features.Planning.Budgeting.MarketScoping.Commands.A
 
 public class ApproveMarketScopingCommandHandler(
     IUnitOfWork unitOfWork,
-    IFileStorageService fileStorageService)
+    IFileStorageService fileStorageService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<ApproveMarketScopingCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(ApproveMarketScopingCommand command, CancellationToken cancellationToken)
@@ -28,7 +31,14 @@ public class ApproveMarketScopingCommandHandler(
         {
             try
             {
-                await fileStorageService.PromoteFileAsync(command.Request.SignedDocumentFileId.Value);
+                if (fileRegistryService != null)
+                {
+                    await fileRegistryService.PromoteWorkflowFileAsync(command.Request.SignedDocumentFileId.Value, FileAccessScope.TenantInternal, FileConfidentialityLevel.Internal, "MarketScoping", marketScoping.Id, cancellationToken);
+                }
+                else
+                {
+                    await fileStorageService.PromoteFileAsync(command.Request.SignedDocumentFileId.Value, cancellationToken);
+                }
                 marketScoping.SignedDocumentFileId = command.Request.SignedDocumentFileId.Value;
             }
             catch (Exception ex)

@@ -2,6 +2,8 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -11,7 +13,8 @@ namespace ERPEZ.Application.Features.Procurement.NoticeToProceeds.Commands.Recor
 
 public class RecordNoticeToProceedReceiptCommandHandler(
     IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<RecordNoticeToProceedReceiptCommand, ApiResponse<bool>>
 {
     public async Task<ApiResponse<bool>> Handle(RecordNoticeToProceedReceiptCommand request, CancellationToken cancellationToken)
@@ -49,6 +52,16 @@ public class RecordNoticeToProceedReceiptCommandHandler(
 
         if (request.SignedDocumentFileId.HasValue)
         {
+            if (request.SignedDocumentFileId.Value != Guid.Empty && fileRegistryService != null)
+            {
+                await fileRegistryService.PromoteWorkflowFileAsync(
+                    request.SignedDocumentFileId.Value,
+                    FileAccessScope.TenantInternal,
+                    FileConfidentialityLevel.Confidential,
+                    "NoticeToProceed",
+                    ntp.Id,
+                    cancellationToken);
+            }
             ntp.SignedDocumentFileId = request.SignedDocumentFileId;
             ntp.SignedDocumentFileName = request.SignedDocumentFileName;
         }

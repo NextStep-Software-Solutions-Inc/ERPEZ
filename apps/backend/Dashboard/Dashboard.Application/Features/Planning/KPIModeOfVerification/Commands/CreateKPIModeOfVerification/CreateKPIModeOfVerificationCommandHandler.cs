@@ -1,4 +1,6 @@
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -6,7 +8,10 @@ using MediatR;
 
 namespace ERPEZ.Application.Features.Planning.KPIModeOfVerification.Commands.CreateKPIModeOfVerification;
 
-public class CreateKPIModeOfVerificationCommandHandler(IUnitOfWork unitOfWork, IFileStorageService fileStorageService)
+public class CreateKPIModeOfVerificationCommandHandler(
+    IUnitOfWork unitOfWork,
+    IFileStorageService fileStorageService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<CreateKPIModeOfVerificationCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(CreateKPIModeOfVerificationCommand request, CancellationToken cancellationToken)
@@ -36,7 +41,9 @@ public class CreateKPIModeOfVerificationCommandHandler(IUnitOfWork unitOfWork, I
         string? url = null;
         if (request.FileId.HasValue)
         {
-            var promoted = await fileStorageService.PromoteFileAsync(request.FileId.Value, cancellationToken: cancellationToken);
+            var promoted = fileRegistryService != null
+                ? await fileRegistryService.PromoteWorkflowFileAsync(request.FileId.Value, FileAccessScope.TenantInternal, FileConfidentialityLevel.Internal, "KPIModeOfVerification", request.KPIId, cancellationToken)
+                : await fileStorageService.PromoteFileAsync(request.FileId.Value, cancellationToken: cancellationToken);
             url = promoted.Url;
         }
 

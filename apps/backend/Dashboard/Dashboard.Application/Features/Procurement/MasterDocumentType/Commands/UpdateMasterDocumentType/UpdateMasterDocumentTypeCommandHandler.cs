@@ -1,4 +1,6 @@
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -8,7 +10,8 @@ namespace ERPEZ.Application.Features.Procurement.MasterDocumentType.Commands.Upd
 
 public class UpdateMasterDocumentTypeCommandHandler(
     IUnitOfWork unitOfWork,
-    IFileStorageService fileStorageService)
+    IFileStorageService fileStorageService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<UpdateMasterDocumentTypeCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(
@@ -33,7 +36,9 @@ public class UpdateMasterDocumentTypeCommandHandler(
         }
         else if (request.FileId.HasValue)
         {
-            var (promotedUrl, _) = await fileStorageService.PromoteFileAsync(request.FileId.Value, cancellationToken);
+            var (promotedUrl, _) = fileRegistryService != null
+                ? await fileRegistryService.PromoteWorkflowFileAsync(request.FileId.Value, FileAccessScope.GlobalTemplate, FileConfidentialityLevel.Public, "MasterDocumentType", entity.Id, cancellationToken)
+                : await fileStorageService.PromoteFileAsync(request.FileId.Value, cancellationToken);
             entity.TemplateFileUrl = promotedUrl;
         }
 

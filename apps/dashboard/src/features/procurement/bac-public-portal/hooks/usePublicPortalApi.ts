@@ -82,7 +82,11 @@ export function useValidatePublicApplication(): UseMutationResult<
   })
 }
 
-export function useUploadPublicFile(): UseMutationResult<string, Error, File> {
+export function useUploadPublicFile(): UseMutationResult<
+  { fileId: string; uploadToken?: string; expiresAtUtc?: string },
+  Error,
+  { file: File; projectId: string }
+> {
   return useMutation({
     mutationFn: uploadPublicFileRequest.fetcher,
   })

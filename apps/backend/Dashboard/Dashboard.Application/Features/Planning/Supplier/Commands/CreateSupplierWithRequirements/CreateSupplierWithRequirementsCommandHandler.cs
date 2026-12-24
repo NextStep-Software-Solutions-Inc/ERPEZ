@@ -1,5 +1,7 @@
 using ERPEZ.Domain.Enums;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -11,7 +13,8 @@ namespace ERPEZ.Application.Features.Planning.Supplier.Commands.CreateSupplierWi
 public class CreateSupplierWithRequirementsCommandHandler(
     IUnitOfWork unitOfWork, 
     IFileStorageService fileStorageService,
-    ILogger<CreateSupplierWithRequirementsCommandHandler>? logger = null)
+    ILogger<CreateSupplierWithRequirementsCommandHandler>? logger = null,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<CreateSupplierWithRequirementsCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(CreateSupplierWithRequirementsCommand request, CancellationToken cancellationToken)
@@ -59,7 +62,9 @@ public class CreateSupplierWithRequirementsCommandHandler(
                     string? promotedUrl = null;
                     if (req.FileId.HasValue)
                     {
-                        var (url, _) = await fileStorageService.PromoteFileAsync(req.FileId.Value, cancellationToken);
+                        var (url, _) = fileRegistryService != null
+                            ? await fileRegistryService.PromoteWorkflowFileAsync(req.FileId.Value, FileAccessScope.TenantInternal, FileConfidentialityLevel.Confidential, "SupplierRequirement", supplier.Id, cancellationToken)
+                            : await fileStorageService.PromoteFileAsync(req.FileId.Value, cancellationToken);
                         promotedUrl = url;
                         promotedFileIds.Add(req.FileId.Value);
                     }
@@ -88,7 +93,10 @@ public class CreateSupplierWithRequirementsCommandHandler(
             {
                 try
                 {
-                    await fileStorageService.DeletePermanentAsync(promotedId, cancellationToken);
+                    if (fileRegistryService != null)
+                        await fileRegistryService.DeleteWorkflowPermanentFileAsync(promotedId, cancellationToken);
+                    else
+                        await fileStorageService.DeletePermanentAsync(promotedId, cancellationToken);
                 }
                 catch (Exception cleanupEx)
                 {

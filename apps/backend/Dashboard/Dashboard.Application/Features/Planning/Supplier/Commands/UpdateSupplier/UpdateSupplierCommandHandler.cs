@@ -1,4 +1,6 @@
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -7,7 +9,10 @@ using MediatR;
 
 namespace ERPEZ.Application.Features.Planning.Supplier.Commands.UpdateSupplier;
 
-public class UpdateSupplierCommandHandler(IUnitOfWork unitOfWork, IFileStorageService fileStorageService)
+public class UpdateSupplierCommandHandler(
+    IUnitOfWork unitOfWork,
+    IFileStorageService fileStorageService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<UpdateSupplierCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(UpdateSupplierCommand request, CancellationToken cancellationToken)
@@ -60,7 +65,9 @@ public class UpdateSupplierCommandHandler(IUnitOfWork unitOfWork, IFileStorageSe
                         existing.RequirementName = req.RequirementName;
                         if (req.FileId.HasValue)
                         {
-                            var (promotedUrl, _) = await fileStorageService.PromoteFileAsync(req.FileId.Value, cancellationToken);
+                            var (promotedUrl, _) = fileRegistryService != null
+                                ? await fileRegistryService.PromoteWorkflowFileAsync(req.FileId.Value, FileAccessScope.TenantInternal, FileConfidentialityLevel.Confidential, "SupplierRequirement", entity.Id, cancellationToken)
+                                : await fileStorageService.PromoteFileAsync(req.FileId.Value, cancellationToken);
                             existing.Url = promotedUrl;
                             existing.IsVerified = false; // Reset verification because file was replaced
                         }
@@ -76,7 +83,9 @@ public class UpdateSupplierCommandHandler(IUnitOfWork unitOfWork, IFileStorageSe
                     string? promotedUrl = req.Url;
                     if (req.FileId.HasValue)
                     {
-                        var (url, _) = await fileStorageService.PromoteFileAsync(req.FileId.Value, cancellationToken);
+                        var (url, _) = fileRegistryService != null
+                            ? await fileRegistryService.PromoteWorkflowFileAsync(req.FileId.Value, FileAccessScope.TenantInternal, FileConfidentialityLevel.Confidential, "SupplierRequirement", entity.Id, cancellationToken)
+                            : await fileStorageService.PromoteFileAsync(req.FileId.Value, cancellationToken);
                         promotedUrl = url;
                     }
 

@@ -8,9 +8,32 @@ namespace ERPEZ.Application.Features.Procurement.SupplierPortal.Queries.GetBidNo
 public class GetBidNoticeDownloadUrlQueryHandler(IUnitOfWork unitOfWork)
     : IRequestHandler<GetBidNoticeDownloadUrlQuery, ApiResponse<string>>
 {
+    private static readonly string[] allowedPublicStatuses =
+        ["Open", "ClosingSoon", "Published", "ROUTED_TO_PORTAL", "Active", "Posted"];
+
+    private static readonly HashSet<string> unpublishedOrClosedStatuses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Closed", "Cancelled", "Draft", "Withdrawn", "Suspended"
+    };
+
     public async Task<ApiResponse<string>> Handle(
         GetBidNoticeDownloadUrlQuery request, CancellationToken cancellationToken)
     {
+        // WP-0.3A.1 H5: Verify parent project is deliberately published before exposing any bid notice document.
+        var project = await unitOfWork.ProcurementProjectRepository
+            .GetWithPublicDetailsByIdAsync(request.ProjectId, cancellationToken)
+            ?? throw new NotFoundException("Procurement project not found.");
+
+        if (unpublishedOrClosedStatuses.Contains(project.Status ?? string.Empty))
+            throw new ForbiddenException("Bid notice documents are not available for unpublished, closed, or cancelled projects.");
+
+        var isPubliclyVisible = project.BiddingDocument is not null
+            ? string.Equals(project.BiddingDocument.Status, "Posted", StringComparison.OrdinalIgnoreCase)
+            : allowedPublicStatuses.Contains(project.Status, StringComparer.OrdinalIgnoreCase);
+
+        if (!isPubliclyVisible)
+            throw new ForbiddenException("This procurement project has not been published to the public portal.");
+
         var checklistItem = await unitOfWork.ProjectDocumentChecklistRepository
             .GetByIdWithMasterTypeAsync(request.ChecklistItemId, request.ProjectId, cancellationToken)
             ?? throw new NotFoundException("Bid notice not found.");

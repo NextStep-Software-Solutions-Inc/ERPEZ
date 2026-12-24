@@ -1,5 +1,7 @@
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Entities.Procurement;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -15,7 +17,8 @@ namespace ERPEZ.Application.Features.Procurement.Projects.Commands.ApproveProcur
 public class ApproveProcurementProjectCommandHandler(
     IUnitOfWork unitOfWork,
     IFileStorageService fileStorageService,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<ApproveProcurementProjectCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(ApproveProcurementProjectCommand request, CancellationToken cancellationToken)
@@ -32,7 +35,14 @@ public class ApproveProcurementProjectCommandHandler(
         // Promote the temp file to permanent storage
         try
         {
-            await fileStorageService.PromoteFileAsync(request.Request.AttachmentFileId);
+            if (fileRegistryService != null)
+            {
+                await fileRegistryService.PromoteWorkflowFileAsync(request.Request.AttachmentFileId, FileAccessScope.TenantInternal, FileConfidentialityLevel.Internal, "ProcurementProject", project.Id, cancellationToken);
+            }
+            else
+            {
+                await fileStorageService.PromoteFileAsync(request.Request.AttachmentFileId, cancellationToken);
+            }
         }
         catch (Exception ex)
         {

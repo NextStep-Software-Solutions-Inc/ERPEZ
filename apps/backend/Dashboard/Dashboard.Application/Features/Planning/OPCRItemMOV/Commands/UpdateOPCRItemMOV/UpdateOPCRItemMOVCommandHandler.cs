@@ -1,5 +1,7 @@
 // UpdateOPCRItemMOVCommandHandler.cs
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -9,7 +11,8 @@ namespace ERPEZ.Application.Features.Planning.OPCRItemMOV.Commands.UpdateOPCRIte
 
 public class UpdateOPCRItemMOVCommandHandler(
     IUnitOfWork unitOfWork,
-    IFileStorageService fileStorageService)
+    IFileStorageService fileStorageService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<UpdateOPCRItemMOVCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(
@@ -43,21 +46,36 @@ public class UpdateOPCRItemMOVCommandHandler(
             throw new ConflictException(
                 $"A MOV with requirement name '{entity.RequirementName}' already exists for this measurement.");
 
-        // If a new file is provided — promote it and replace the existing attachment
+        // If a new file is provided — promote the NEW file first, persist entity update, then delete old file if unreferenced.
+        Guid? previousFileIdToDelete = null;
         if (dto.FileId.HasValue)
         {
-            // Delete old permanent file if one exists
-            if (entity.FileId.HasValue)
-                await fileStorageService.DeletePermanentAsync(entity.FileId.Value);
+            var previousFileId = entity.FileId;
 
-            var (permanentUrl, _) = await fileStorageService.PromoteFileAsync(dto.FileId.Value, cancellationToken);
+            var (permanentUrl, _) = fileRegistryService != null
+                ? await fileRegistryService.PromoteWorkflowFileAsync(dto.FileId.Value, FileAccessScope.TenantInternal, FileConfidentialityLevel.Internal, "OPCRItemMOV", entity.Id, cancellationToken)
+                : await fileStorageService.PromoteFileAsync(dto.FileId.Value, cancellationToken);
+
             entity.FileId      = dto.FileId.Value;
             entity.AttachedUrl = permanentUrl;
             entity.UploadedDate = DateTime.UtcNow;
+
+            if (previousFileId.HasValue && previousFileId.Value != dto.FileId.Value)
+            {
+                previousFileIdToDelete = previousFileId.Value;
+            }
         }
 
         unitOfWork.OPCRItemMOVRepository.Update(entity);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (previousFileIdToDelete.HasValue)
+        {
+            if (fileRegistryService != null)
+                await fileRegistryService.DeleteWorkflowPermanentFileAsync(previousFileIdToDelete.Value, cancellationToken);
+            else
+                await fileStorageService.DeletePermanentAsync(previousFileIdToDelete.Value, cancellationToken);
+        }
 
         return ApiResponse<Unit>.Success(Unit.Value, "OPCR Item MOV updated successfully.");
     }

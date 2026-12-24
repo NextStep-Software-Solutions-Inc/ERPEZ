@@ -1,4 +1,6 @@
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -12,7 +14,8 @@ namespace ERPEZ.Application.Features.Procurement.DirectContractings.Commands.App
 
 public class ApproveDirectContractingCommandHandler(
     IUnitOfWork unitOfWork,
-    IFileStorageService fileStorageService)
+    IFileStorageService fileStorageService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<ApproveDirectContractingCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(ApproveDirectContractingCommand request, CancellationToken cancellationToken)
@@ -29,7 +32,14 @@ public class ApproveDirectContractingCommandHandler(
         // Promote the temp file to permanent storage
         try
         {
-            await fileStorageService.PromoteFileAsync(request.Request.AttachmentFileId);
+            if (fileRegistryService != null)
+            {
+                await fileRegistryService.PromoteWorkflowFileAsync(request.Request.AttachmentFileId, FileAccessScope.TenantInternal, FileConfidentialityLevel.Internal, "DirectContracting", dc.Id, cancellationToken);
+            }
+            else
+            {
+                await fileStorageService.PromoteFileAsync(request.Request.AttachmentFileId, cancellationToken);
+            }
         }
         catch (Exception ex)
         {

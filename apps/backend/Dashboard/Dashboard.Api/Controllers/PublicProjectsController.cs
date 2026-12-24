@@ -70,12 +70,18 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
     /// </summary>
     [HttpGet("projects/{id:guid}/bid-notices/{checklistItemId:guid}/download")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> DownloadBidNotice(
         Guid id,
         Guid checklistItemId,
         [FromServices] IFileStorageService fileStorageService,
-        CancellationToken cancellationToken)
+        [FromServices] ERPEZ.Application.Interfaces.Services.IFileAccessPolicyService fileAccessPolicyService,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ERPEZ.Application.Options.FileRegistryOptions> fileRegistryOptions,
+        [FromServices] ERPEZ.Application.Interfaces.Services.IStoragePrivacyGuard? storagePrivacyGuard = null,
+        CancellationToken cancellationToken = default)
     {
         var result = await mediator.Send(new GetBidNoticeDownloadUrlQuery(id, checklistItemId), cancellationToken);
         if (!result.Succeeded || string.IsNullOrWhiteSpace(result.Data))
@@ -98,23 +104,62 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
 
         if (fileId != Guid.Empty)
         {
-            var fileInfo = await fileStorageService.GetFileAsync(fileId, cancellationToken);
-            if (fileInfo != null)
+            if (!fileRegistryOptions.Value.EnforceRegistry)
             {
-                var (fileName, stream) = fileInfo.Value;
-                var underscoreIndex = fileName.IndexOf('_');
-                var displayName = underscoreIndex >= 0 ? fileName[(underscoreIndex + 1)..] : fileName;
-                var contentType = GetContentType(fileName);
+                return StatusCode(
+                    StatusCodes.Status503ServiceUnavailable,
+                    ApiResponse<object>.Fail("Bid notice file downloads are disabled until WP-0.3B/WP-0.3C file registry activation completes."));
+            }
+
+            if (storagePrivacyGuard != null && !await storagePrivacyGuard.EnsureContainersPrivateAsync(cancellationToken))
+            {
+                return StatusCode(
+                    StatusCodes.Status503ServiceUnavailable,
+                    ApiResponse<object>.Fail("Storage container privacy verification failed. File downloads are temporarily blocked."));
+            }
+
+            var decision = await fileAccessPolicyService.AuthorizeAsync(
+                fileId,
+                ERPEZ.Application.Interfaces.Services.FileAccessOperation.Download,
+                new ERPEZ.Application.Interfaces.Services.FileAccessContext(
+                    ActiveTenantId: null,
+                    ActorSub: null,
+                    IsAuthenticated: false,
+                    IsPublicPortalRequest: true,
+                    ExpectedProjectId: id),
+                cancellationToken);
+
+            if (!decision.Allowed || decision.Metadata == null)
+                return StatusCode(decision.HttpStatusCode, ApiResponse<object>.Fail(decision.Reason));
+
+            var stream = await fileStorageService.GetBlobByPathAsync(
+                decision.Metadata.ContainerName,
+                decision.Metadata.BlobPath,
+                cancellationToken);
+            if (stream != null)
+            {
+                var displayName = ERPEZ.Infrastructure.Services.AzureBlobStorageService.SanitizeFileName(decision.Metadata.OriginalFileName);
+                var contentType = string.IsNullOrWhiteSpace(decision.Metadata.ContentType)
+                    ? GetContentType(displayName)
+                    : decision.Metadata.ContentType;
+                Response.Headers["X-Content-Type-Options"] = "nosniff";
                 Response.Headers["Content-Disposition"] = $"inline; filename=\"{displayName}\"";
                 return File(stream, contentType, displayName);
             }
         }
 
-        // If fileUrl is an external link, redirect directly
-        if (Uri.TryCreate(fileUrl, UriKind.Absolute, out var uriResult) 
-            && (uriResult.Scheme == Uri.UriSchemeHttp || uriResult.Scheme == Uri.UriSchemeHttps))
+        // WP-0.3A.1 H5: Never perform unvalidated open redirects.
+        // External URLs are permitted ONLY over HTTPS to an explicitly allowlisted host.
+        if (Uri.TryCreate(fileUrl, UriKind.Absolute, out var uriResult))
         {
-            return Redirect(fileUrl);
+            var allowlist = fileRegistryOptions.Value.AllowedExternalRedirectHosts ?? [];
+            if (string.Equals(uriResult.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+                allowlist.Any(h => string.Equals(h, uriResult.Host, StringComparison.OrdinalIgnoreCase)))
+            {
+                return Redirect(uriResult.AbsoluteUri);
+            }
+
+            return BadRequest(ApiResponse<object>.Fail("External document redirect is blocked: URL scheme or host is not on the approved allowlist."));
         }
 
         return NotFound(ApiResponse<object>.Fail("File could not be retrieved from storage."));
@@ -406,7 +451,7 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
             request.ContactNumber,
             request.TinNumber,
             request.BusinessAddress,
-            request.Documents.Select(d => new ApplicationDocumentUploadItem(d.ChecklistItemId, d.FileId)).ToList(),
+            request.Documents.Select(d => new ApplicationDocumentUploadItem(d.ChecklistItemId, d.FileId, d.UploadToken)).ToList(),
             request.ProposedBidAmount,
             request.DeliveryPeriod,
             request.PaymentTerms,

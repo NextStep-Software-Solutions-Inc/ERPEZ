@@ -1,5 +1,7 @@
 // EvaluateOPCRItemCommandHandler.cs
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -11,7 +13,8 @@ namespace ERPEZ.Application.Features.Planning.OPCRItem.Commands.EvaluateOPCRItem
 
 public class EvaluateOPCRItemCommandHandler(
     IUnitOfWork unitOfWork,
-    IFileStorageService fileStorageService)
+    IFileStorageService fileStorageService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<EvaluateOPCRItemCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(
@@ -72,6 +75,7 @@ public class EvaluateOPCRItemCommandHandler(
         }
 
         // ── 4. Upsert MOV attachments by requirement name ─────────────────
+        var previousFileIdsToDelete = new List<Guid>();
         foreach (var movRequest in request.Request.Mov)
         {
             _ = await unitOfWork.FYActiveKPIMeasurementRepository
@@ -92,7 +96,9 @@ public class EvaluateOPCRItemCommandHandler(
             string permanentUrl;
             try
             {
-                (permanentUrl, _) = await fileStorageService.PromoteFileAsync(movRequest.FileId, cancellationToken);
+                (permanentUrl, _) = fileRegistryService != null
+                    ? await fileRegistryService.PromoteWorkflowFileAsync(movRequest.FileId, FileAccessScope.TenantInternal, FileConfidentialityLevel.Internal, "OPCRItemMOV", request.OPCRItemId, cancellationToken)
+                    : await fileStorageService.PromoteFileAsync(movRequest.FileId, cancellationToken);
             }
             catch (FileNotFoundException)
             {
@@ -102,13 +108,16 @@ public class EvaluateOPCRItemCommandHandler(
 
             if (existingMov != null)
             {
-                if (existingMov.FileId.HasValue)
-                    await fileStorageService.DeletePermanentAsync(existingMov.FileId.Value);
-
+                var previousFileId = existingMov.FileId;
                 existingMov.FileId = movRequest.FileId;
                 existingMov.AttachedUrl = permanentUrl;
                 existingMov.UploadedDate = DateTime.UtcNow;
                 unitOfWork.OPCRItemMOVRepository.Update(existingMov);
+
+                if (previousFileId.HasValue && previousFileId.Value != movRequest.FileId)
+                {
+                    previousFileIdsToDelete.Add(previousFileId.Value);
+                }
                 continue;
             }
 
@@ -128,6 +137,14 @@ public class EvaluateOPCRItemCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        foreach (var previousFileId in previousFileIdsToDelete.Distinct())
+        {
+            if (fileRegistryService != null)
+                await fileRegistryService.DeleteWorkflowPermanentFileAsync(previousFileId, cancellationToken);
+            else
+                await fileStorageService.DeletePermanentAsync(previousFileId, cancellationToken);
+        }
 
         return ApiResponse<Unit>.Success(Unit.Value, "OPCR Item evaluation saved successfully.");
     }

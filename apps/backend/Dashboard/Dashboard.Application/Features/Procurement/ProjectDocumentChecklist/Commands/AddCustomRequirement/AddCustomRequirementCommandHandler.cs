@@ -1,4 +1,6 @@
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -8,7 +10,8 @@ namespace ERPEZ.Application.Features.Procurement.ProjectDocumentChecklist.Comman
 
 public class AddCustomRequirementCommandHandler(
     IUnitOfWork unitOfWork,
-    IFileStorageService fileStorageService)
+    IFileStorageService fileStorageService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<AddCustomRequirementCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(
@@ -23,7 +26,9 @@ public class AddCustomRequirementCommandHandler(
         string? url = null;
         if (request.FileId.HasValue)
         {
-            var (promotedUrl, _) = await fileStorageService.PromoteFileAsync(request.FileId.Value, cancellationToken);
+            var (promotedUrl, _) = fileRegistryService != null
+                ? await fileRegistryService.PromoteWorkflowFileAsync(request.FileId.Value, FileAccessScope.PublicNotice, FileConfidentialityLevel.Public, "ProcurementProject", request.ProcurementProjectId, cancellationToken)
+                : await fileStorageService.PromoteFileAsync(request.FileId.Value, cancellationToken);
             url = promotedUrl;
         }
 

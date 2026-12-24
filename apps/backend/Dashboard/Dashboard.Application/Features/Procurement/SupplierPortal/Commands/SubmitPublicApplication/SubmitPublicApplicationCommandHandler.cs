@@ -1,17 +1,26 @@
+using System.Data.Common;
+using System.Net.Sockets;
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Options;
 using ERPEZ.Domain.Entities.Procurement;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace ERPEZ.Application.Features.Procurement.SupplierPortal.Commands.SubmitPublicApplication;
 
 public class SubmitPublicApplicationCommandHandler(
-    IUnitOfWork         unitOfWork,
-    IFileStorageService fileStorageService)
+    IUnitOfWork unitOfWork,
+    IFileStorageService fileStorageService,
+    IFileRegistryService? fileRegistryService = null,
+    IOptions<FileRegistryOptions>? fileRegistryOptions = null,
+    IFileAccessPolicyService? fileAccessPolicyService = null)
     : IRequestHandler<SubmitPublicApplicationCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(
@@ -82,23 +91,42 @@ public class SubmitPublicApplicationCommandHandler(
             }
 
             // Promote uploaded documents (temp -> permanent storage) and attach as SupplierRequirements
-            string? quotationUrl = null;
-            if (request.Documents != null && request.Documents.Count > 0)
-            {
-                foreach (var doc in request.Documents)
-                {
-                    (string Url, string OriginalFileName) promoted;
-                    try
-                    {
-                        promoted = await fileStorageService.PromoteFileAsync(doc.FileId, cancellationToken);
-                    }
-                    catch (FileNotFoundException)
-                    {
-                        throw new FluentValidation.ValidationException(
-                            $"Uploaded file with ID '{doc.FileId}' was not found or has expired. Please re-upload and try again.");
-                    }
+            // Pre-validate all public upload tokens before claiming/staging any file (WP-0.3A.1 H2)
+            await PreValidateAllPublicUploadsAsync(request, cancellationToken);
 
-                    string docName;
+            var rfqStagedPromotions = new List<StagedFilePromotion>();
+            var rfqDbCommitted = false;
+            var rfqDbCommitUncertain = false;
+            var newBidId = Guid.NewGuid();
+            Guid? committedBidId = null;
+            try
+            {
+                string? quotationUrl = null;
+                if (request.Documents != null && request.Documents.Count > 0)
+                {
+                    foreach (var doc in request.Documents)
+                    {
+                        (string Url, string OriginalFileName) promoted;
+                        try
+                        {
+                            promoted = await StagePublicDocumentAsync(
+                                doc.FileId,
+                                doc.UploadToken,
+                                request.ProjectId,
+                                FileAccessScope.BidSubmissionEnvelope1,
+                                FileConfidentialityLevel.Confidential,
+                                "SupplierRequirement",
+                                newBidId,
+                                rfqStagedPromotions,
+                                cancellationToken);
+                        }
+                        catch (FileNotFoundException)
+                        {
+                            throw new FluentValidation.ValidationException(
+                                $"Uploaded file with ID '{doc.FileId}' was not found or has expired. Please re-upload and try again.");
+                        }
+
+                        string docName;
                     if (doc.ChecklistItemId == Guid.Parse("00000000-0000-0000-0000-000000000001"))
                         docName = "Valid Mayor's / Business Permit";
                     else if (doc.ChecklistItemId == Guid.Parse("00000000-0000-0000-0000-000000000002"))
@@ -183,7 +211,16 @@ public class SubmitPublicApplicationCommandHandler(
                 {
                     try
                     {
-                        var promotedBrochure = await fileStorageService.PromoteFileAsync(itemBid.BrochureFileId.Value, cancellationToken);
+                        var promotedBrochure = await StagePublicDocumentAsync(
+                            itemBid.BrochureFileId.Value,
+                            itemBid.BrochureUploadToken,
+                            request.ProjectId,
+                            FileAccessScope.BidSubmissionEnvelope1,
+                            FileConfidentialityLevel.Confidential,
+                            "SupplierBidItem",
+                            newBidId,
+                            rfqStagedPromotions,
+                            cancellationToken);
                         itemBrochureUrl = promotedBrochure.Url;
                     }
                     catch (FileNotFoundException)
@@ -212,7 +249,7 @@ public class SubmitPublicApplicationCommandHandler(
 
             var newBid = new SupplierBid
             {
-                Id = Guid.NewGuid(),
+                Id = newBidId,
                 RFQId = rfq.Id,
                 SupplierId = rfqSupplierRecord.Id,
                 SubmissionType = "PublicPortal",
@@ -234,10 +271,43 @@ public class SubmitPublicApplicationCommandHandler(
                 bi.SupplierBidId = newBid.Id;
             }
 
-            await unitOfWork.SupplierBidRepository.AddAsync(newBid, cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+                await unitOfWork.SupplierBidRepository.AddAsync(newBid, cancellationToken);
+                try
+                {
+                    await unitOfWork.SaveChangesAsync(cancellationToken);
+                    rfqDbCommitted = true;
+                    committedBidId = newBid.Id;
+                }
+                catch (Exception saveEx) when (IsUncertainCommitException(saveEx))
+                {
+                    rfqDbCommitUncertain = true;
+                    throw;
+                }
+            }
+            catch
+            {
+                // WP-0.3A.3 R1-1: Never destructively compensate if DB commit succeeded or its outcome is uncertain.
+                if (!rfqDbCommitted && !rfqDbCommitUncertain && rfqStagedPromotions.Count > 0 && fileRegistryService != null)
+                {
+                    await fileRegistryService.CompensateStagedPromotionsAsync(rfqStagedPromotions, cancellationToken);
+                }
+                throw;
+            }
 
-            return ApiResponse<Guid>.Success(newBid.Id, "Your application/quotation has been submitted successfully.");
+            // Finalize AFTER DB commit succeeds; finalization failure must NOT undo or delete committed bid files.
+            if (rfqStagedPromotions.Count > 0 && fileRegistryService != null)
+            {
+                try
+                {
+                    await fileRegistryService.FinalizeStagedPromotionsAsync(rfqStagedPromotions, cancellationToken);
+                }
+                catch
+                {
+                    // Leave PendingPromotion rows intact for RecoverIncompletePromotionsAsync to finalize safely.
+                }
+            }
+
+            return ApiResponse<Guid>.Success(committedBidId!.Value, "Your application/quotation has been submitted successfully.");
         }
 
         var allowedFallbackStatuses = new[] { "Open", "ClosingSoon", "Published", "ROUTED_TO_PORTAL", "Active", "Posted" };
@@ -317,51 +387,9 @@ public class SubmitPublicApplicationCommandHandler(
             await unitOfWork.SupplierRepository.AddAsync(supplier, cancellationToken);
         }
 
-        // ── 4. BUILD APPLICATION HEADER ───────────────────────────────────────────
-        var application = new PublicSupplierApplication
-        {
-            Id                   = Guid.NewGuid(),
-            ProcurementProjectId = request.ProjectId,
-            CompanyName          = request.CompanyName.Trim(),
-            ContactPerson        = request.ContactPerson.Trim(),
-            EmailAddress         = request.EmailAddress.Trim(),
-            ContactNumber        = request.ContactNumber.Trim(),
-            TinNumber            = trimmedTin,
-            BusinessAddress      = request.BusinessAddress.Trim(),
-            Status               = "Submitted",
-            SubmittedAt          = DateTime.UtcNow,
-            CreatedAt            = DateTime.UtcNow,
-            CreatedBy            = "PublicPortal"
-        };
-
-        // ── 5. PROMOTE EACH FILE: temp → permanent ────────────────────────────────
-        foreach (var doc in request.Documents)
-        {
-            (string Url, string OriginalFileName) promoted;
-            try
-            {
-                promoted = await fileStorageService.PromoteFileAsync(doc.FileId, cancellationToken);
-            }
-            catch (FileNotFoundException)
-            {
-                throw new FluentValidation.ValidationException(
-                    $"Uploaded file with ID '{doc.FileId}' was not found or has expired. Please re-upload and try again.");
-            }
-
-            application.UploadedDocuments.Add(new ApplicationUploadedDocument
-            {
-                Id               = Guid.NewGuid(),
-                ApplicationId    = application.Id,
-                ChecklistItemId  = doc.ChecklistItemId,
-                BlobStorageUrl   = promoted.Url,
-                OriginalFileName = promoted.OriginalFileName,
-                UploadedAt       = DateTime.UtcNow,
-                CreatedAt        = DateTime.UtcNow,
-                CreatedBy        = "PublicPortal"
-            });
-        }
-
-        // ── 5b. ABC CEILING VALIDATION (NGPA / RA 12009 Statutory Ceiling) ──────────────────────
+        // ── 4. PRE-PROMOTION BUSINESS & TOKEN VALIDATIONS (WP-0.3A.1 H2) ─────────
+        // Execute ALL business validations (ABC ceiling, duplicate bid checks, and token pre-checks)
+        // BEFORE claiming or promoting any file so validation failures never leave orphaned permanent blobs.
         if (request.ProposedBidAmount.HasValue && project.ABC > 0)
         {
             var roundedProposed = Math.Round(request.ProposedBidAmount.Value, 2, MidpointRounding.AwayFromZero);
@@ -373,7 +401,6 @@ public class SubmitPublicApplicationCommandHandler(
             }
         }
 
-        // ── 6. CONDITIONAL BIDDING SUBMISSION (Competitive / Public Bidding Only) ──
         var modeName = project.ProcurementMode?.Name?.ToLowerInvariant() ?? string.Empty;
         var isCompetitiveBidding = (modeName.Contains("competitive") || modeName.Contains("public bidding") || modeName.Contains("bidding"))
             && !modeName.Contains("small value")
@@ -390,6 +417,73 @@ public class SubmitPublicApplicationCommandHandler(
                 throw new FluentValidation.ValidationException(
                     "A bidding submission has already been registered for this supplier under this project.");
             }
+        }
+
+        await PreValidateAllPublicUploadsAsync(request, cancellationToken);
+
+        // ── 4b. BUILD APPLICATION HEADER ──────────────────────────────────────────
+        var application = new PublicSupplierApplication
+        {
+            Id                   = Guid.NewGuid(),
+            ProcurementProjectId = request.ProjectId,
+            CompanyName          = request.CompanyName.Trim(),
+            ContactPerson        = request.ContactPerson.Trim(),
+            EmailAddress         = request.EmailAddress.Trim(),
+            ContactNumber        = request.ContactNumber.Trim(),
+            TinNumber            = trimmedTin,
+            BusinessAddress      = request.BusinessAddress.Trim(),
+            Status               = "Submitted",
+            SubmittedAt          = DateTime.UtcNow,
+            CreatedAt            = DateTime.UtcNow,
+            CreatedBy            = "PublicPortal"
+        };
+
+        // ── 5. RECOVERABLE TWO-PHASE FILE STAGING & PERSISTENCE ───────────────────
+        var stagedPromotions = new List<StagedFilePromotion>();
+        var dbCommitted = false;
+        var dbCommitUncertain = false;
+        try
+        {
+            foreach (var doc in request.Documents)
+            {
+                (string Url, string OriginalFileName) promoted;
+                try
+                {
+                    var checklistItem = project.ProjectDocumentChecklists?.FirstOrDefault(c => c.Id == doc.ChecklistItemId);
+                    var isEnvelope2 = checklistItem?.EnvelopeType == 2;
+                    promoted = await StagePublicDocumentAsync(
+                        doc.FileId,
+                        doc.UploadToken,
+                        request.ProjectId,
+                        isEnvelope2 ? FileAccessScope.BidSubmissionEnvelope2 : FileAccessScope.BidSubmissionEnvelope1,
+                        isEnvelope2 ? FileConfidentialityLevel.SealedFinancialBid : FileConfidentialityLevel.Confidential,
+                        "ApplicationUploadedDocument",
+                        application.Id,
+                        stagedPromotions,
+                        cancellationToken);
+                }
+                catch (FileNotFoundException)
+                {
+                    throw new FluentValidation.ValidationException(
+                        $"Uploaded file with ID '{doc.FileId}' was not found or has expired. Please re-upload and try again.");
+                }
+
+                application.UploadedDocuments.Add(new ApplicationUploadedDocument
+                {
+                    Id               = Guid.NewGuid(),
+                    ApplicationId    = application.Id,
+                    ChecklistItemId  = doc.ChecklistItemId,
+                    BlobStorageUrl   = promoted.Url,
+                    OriginalFileName = promoted.OriginalFileName,
+                    UploadedAt       = DateTime.UtcNow,
+                    CreatedAt        = DateTime.UtcNow,
+                    CreatedBy        = "PublicPortal"
+                });
+            }
+
+            // ── 6. CONDITIONAL BIDDING SUBMISSION (Competitive / Public Bidding Only) ──
+            if (isCompetitiveBidding)
+            {
 
             var biddingSubmission = new BiddingSubmission
             {
@@ -530,7 +624,16 @@ public class SubmitPublicApplicationCommandHandler(
                     {
                         try
                         {
-                            var promotedBrochure = await fileStorageService.PromoteFileAsync(itemBid.BrochureFileId.Value, cancellationToken);
+                            var promotedBrochure = await StagePublicDocumentAsync(
+                                itemBid.BrochureFileId.Value,
+                                itemBid.BrochureUploadToken,
+                                request.ProjectId,
+                                FileAccessScope.BidSubmissionEnvelope1,
+                                FileConfidentialityLevel.Confidential,
+                                "SupplierBidItem",
+                                application.Id,
+                                stagedPromotions,
+                                cancellationToken);
                             itemBrochureUrl = promotedBrochure.Url;
                         }
                         catch (FileNotFoundException) { }
@@ -581,10 +684,214 @@ public class SubmitPublicApplicationCommandHandler(
             }
         }
 
-        // ── 7. PERSIST ALL IN ONE TRANSACTION ────────────────────────────────────
-        await unitOfWork.PublicSupplierApplicationRepository.AddAsync(application, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+            // ── 7. PERSIST ALL IN ONE TRANSACTION ────────────────────────────────────
+            await unitOfWork.PublicSupplierApplicationRepository.AddAsync(application, cancellationToken);
+            try
+            {
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+                dbCommitted = true;
+            }
+            catch (Exception saveEx) when (IsUncertainCommitException(saveEx))
+            {
+                dbCommitUncertain = true;
+                throw;
+            }
+        }
+        catch
+        {
+            // WP-0.3A.3 R1-1: Compensate ONLY when DB commit definitely did not occur.
+            // If DB commit succeeded or is uncertain, leave PendingPromotion intact for RecoverIncompletePromotionsAsync.
+            if (!dbCommitted && !dbCommitUncertain && stagedPromotions.Count > 0 && fileRegistryService != null)
+            {
+                await fileRegistryService.CompensateStagedPromotionsAsync(stagedPromotions, cancellationToken);
+            }
+            throw;
+        }
+
+        // ── 8. FINALIZE STAGED PROMOTIONS (PendingPromotion -> Permanent) ────────
+        // Executed strictly AFTER DB commit; exceptions here never delete files or undo the committed application.
+        if (stagedPromotions.Count > 0 && fileRegistryService != null)
+        {
+            try
+            {
+                await fileRegistryService.FinalizeStagedPromotionsAsync(stagedPromotions, cancellationToken);
+            }
+            catch
+            {
+                // Leave PendingPromotion rows intact for RecoverIncompletePromotionsAsync to finalize safely.
+            }
+        }
 
         return ApiResponse<Guid>.Success(application.Id, "Your application has been submitted successfully.");
+    }
+
+    /// <summary>
+    /// Classifies whether a SaveChangesAsync exception represents a genuinely uncertain commit outcome
+    /// (transport/socket/timeout/transient connection failure) vs. a deterministic DB rejection (constraint/validation/abort).
+    /// Traverses the full InnerException / AggregateException chain (WP-0.3A.3b R1-1a).
+    /// </summary>
+    public static bool IsUncertainCommitException(Exception ex)
+    {
+        var sawTransportOrTransient = false;
+        var queue = new Queue<Exception>();
+        queue.Enqueue(ex);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+
+            if (current is AggregateException agg)
+            {
+                foreach (var inner in agg.InnerExceptions)
+                    queue.Enqueue(inner);
+            }
+            else if (current.InnerException != null)
+            {
+                queue.Enqueue(current.InnerException);
+            }
+
+            // Deterministic SQL state rejections (22xxx data, 23xxx integrity constraint, 40xxx rollback/deadlock, 42xxx syntax/access)
+            // prove the database aborted the transaction and did NOT commit.
+            if (current is DbException dbEx)
+            {
+                var sqlState = dbEx.SqlState;
+                if (!string.IsNullOrEmpty(sqlState))
+                {
+                    if (sqlState.StartsWith("22", StringComparison.Ordinal) ||
+                        sqlState.StartsWith("23", StringComparison.Ordinal) ||
+                        sqlState.StartsWith("40", StringComparison.Ordinal) ||
+                        sqlState.StartsWith("42", StringComparison.Ordinal))
+                    {
+                        return false;
+                    }
+
+                    // Class 08 (Connection Exception) or Class 57 (Operator Intervention / crash shutdown)
+                    if (sqlState.StartsWith("08", StringComparison.Ordinal) ||
+                        sqlState.StartsWith("57", StringComparison.Ordinal))
+                    {
+                        sawTransportOrTransient = true;
+                    }
+                }
+                else if (dbEx.IsTransient)
+                {
+                    // Transient DbException without a deterministic SQLSTATE (e.g., Npgsql connection drop/timeout)
+                    sawTransportOrTransient = true;
+                }
+            }
+
+            if (current is TimeoutException or IOException or SocketException or OperationCanceledException)
+            {
+                sawTransportOrTransient = true;
+            }
+        }
+
+        return sawTransportOrTransient;
+    }
+
+    private async Task PreValidateAllPublicUploadsAsync(
+        SubmitPublicApplicationCommand request,
+        CancellationToken cancellationToken)
+    {
+        if (fileRegistryService == null)
+            return;
+
+        if (fileRegistryOptions?.Value.EnforceRegistry != true)
+        {
+            var hasFiles = (request.Documents?.Count ?? 0) > 0 ||
+                           (request.ItemBids?.Any(ib => ib.BrochureFileId.HasValue) ?? false);
+            if (hasFiles)
+            {
+                throw new FluentValidation.ValidationException(
+                    "Public document promotion is disabled until WP-0.3B migration and WP-0.3C backfill activate StoredFileMetadata enforcement.");
+            }
+            return;
+        }
+
+        if (fileAccessPolicyService == null)
+            return;
+
+        if (request.Documents != null)
+        {
+            foreach (var doc in request.Documents)
+            {
+                var decision = await fileAccessPolicyService.AuthorizeAsync(
+                    doc.FileId,
+                    FileAccessOperation.Promote,
+                    new FileAccessContext(
+                        ActiveTenantId: null,
+                        ActorSub: null,
+                        IsAuthenticated: false,
+                        IsPublicPortalRequest: true,
+                        ExpectedProjectId: request.ProjectId,
+                        PublicUploadToken: doc.UploadToken),
+                    cancellationToken);
+
+                if (!decision.Allowed)
+                    throw new FluentValidation.ValidationException(decision.Reason);
+            }
+        }
+
+        if (request.ItemBids != null)
+        {
+            foreach (var itemBid in request.ItemBids.Where(ib => ib.BrochureFileId.HasValue))
+            {
+                var decision = await fileAccessPolicyService.AuthorizeAsync(
+                    itemBid.BrochureFileId!.Value,
+                    FileAccessOperation.Promote,
+                    new FileAccessContext(
+                        ActiveTenantId: null,
+                        ActorSub: null,
+                        IsAuthenticated: false,
+                        IsPublicPortalRequest: true,
+                        ExpectedProjectId: request.ProjectId,
+                        PublicUploadToken: itemBid.BrochureUploadToken),
+                    cancellationToken);
+
+                if (!decision.Allowed)
+                    throw new FluentValidation.ValidationException(decision.Reason);
+            }
+        }
+    }
+
+    private async Task<(string Url, string OriginalFileName)> StagePublicDocumentAsync(
+        Guid fileId,
+        string? uploadToken,
+        Guid projectId,
+        FileAccessScope scope,
+        FileConfidentialityLevel confidentiality,
+        string ownerResourceType,
+        Guid ownerResourceId,
+        List<StagedFilePromotion> stagedPromotions,
+        CancellationToken cancellationToken)
+    {
+        if (fileRegistryService != null)
+        {
+            if (fileRegistryOptions?.Value.EnforceRegistry != true)
+            {
+                throw new FluentValidation.ValidationException(
+                    "Public document promotion is disabled until WP-0.3B migration and WP-0.3C backfill activate StoredFileMetadata enforcement.");
+            }
+
+            try
+            {
+                var staged = await fileRegistryService.ClaimAndStagePublicFileAsync(
+                    fileId,
+                    uploadToken,
+                    projectId,
+                    scope,
+                    confidentiality,
+                    ownerResourceType,
+                    ownerResourceId,
+                    cancellationToken);
+                stagedPromotions.Add(staged);
+                return (staged.Url, staged.OriginalFileName);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                throw new FluentValidation.ValidationException(ex.Message);
+            }
+        }
+
+        return await fileStorageService.PromoteFileAsync(fileId, cancellationToken);
     }
 }

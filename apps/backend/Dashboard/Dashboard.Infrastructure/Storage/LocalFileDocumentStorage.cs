@@ -3,7 +3,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace ERPEZ.Infrastructure.Services.DocumentGeneration.Storage;
 
-internal sealed class LocalFileDocumentStorage(IConfiguration configuration) : IDocumentStorageService
+public sealed class LocalFileDocumentStorage(IConfiguration configuration) : IDocumentStorageService
 {
     private string RootPath =>
         configuration["DocumentStorage:LocalPath"]
@@ -15,22 +15,29 @@ internal sealed class LocalFileDocumentStorage(IConfiguration configuration) : I
         CancellationToken cancellationToken = default)
     {
         var dateFolder = DateTime.UtcNow.ToString("yyyy/MM/dd");
-        var directory = Path.Combine(RootPath, dateFolder);
+        var directory = ResolveSafePath(dateFolder);
         Directory.CreateDirectory(directory);
 
-        // Sanitize fileName to prevent invalid path characters
-        var safeFileName = string.Join("_", fileName.Split(Path.GetInvalidFileNameChars()));
+        // Sanitize fileName to prevent path separators, traversal segments, and invalid characters
+        var leafName = fileName.Replace('\\', '/').Split('/').LastOrDefault() ?? "document.bin";
+        var safeFileName = string.Join("_", leafName.Split(Path.GetInvalidFileNameChars()))
+            .Replace("..", "_", StringComparison.Ordinal);
+        if (string.IsNullOrWhiteSpace(safeFileName))
+        {
+            safeFileName = "document.bin";
+        }
+
         var ext = Path.GetExtension(safeFileName);
         var baseName = Path.GetFileNameWithoutExtension(safeFileName);
 
         var finalFileName = safeFileName;
-        var fullPath = Path.Combine(directory, finalFileName);
+        var fullPath = ResolveSafePath(Path.Combine(dateFolder, finalFileName));
 
         // If file already exists, avoid collision by appending a unique short guid
         if (File.Exists(fullPath))
         {
-            finalFileName = $"{baseName}_{Guid.NewGuid():N[..8]}{ext}";
-            fullPath = Path.Combine(directory, finalFileName);
+            finalFileName = $"{baseName}_{Guid.NewGuid().ToString("N")[..8]}{ext}";
+            fullPath = ResolveSafePath(Path.Combine(dateFolder, finalFileName));
         }
 
         try
@@ -49,7 +56,7 @@ internal sealed class LocalFileDocumentStorage(IConfiguration configuration) : I
         {
             // If the file is locked by an external process (e.g., PDF viewer), write to a guaranteed unique filename
             finalFileName = $"{baseName}_{Guid.NewGuid():N}{ext}";
-            fullPath = Path.Combine(directory, finalFileName);
+            fullPath = ResolveSafePath(Path.Combine(dateFolder, finalFileName));
 
             await using var fallbackStream = new FileStream(
                 fullPath,
@@ -70,7 +77,7 @@ internal sealed class LocalFileDocumentStorage(IConfiguration configuration) : I
         string            storagePath,
         CancellationToken cancellationToken = default)
     {
-        var fullPath = Path.Combine(RootPath, storagePath);
+        var fullPath = ResolveSafePath(storagePath);
 
         if (!File.Exists(fullPath))
         {
@@ -89,5 +96,36 @@ internal sealed class LocalFileDocumentStorage(IConfiguration configuration) : I
         using var memoryStream = new MemoryStream();
         await stream.CopyToAsync(memoryStream, cancellationToken);
         return memoryStream.ToArray();
+    }
+
+    /// <summary>
+    /// Canonicalizes and validates that storagePath resolves strictly inside RootPath.
+    /// Rejects rooted paths, drive-qualified paths, and parent-directory traversal (..).
+    /// </summary>
+    internal string ResolveSafePath(string storagePath)
+    {
+        if (string.IsNullOrWhiteSpace(storagePath))
+        {
+            throw new UnauthorizedAccessException("Storage path cannot be empty.");
+        }
+
+        var normalizedInput = storagePath.Trim();
+        if (Path.IsPathRooted(normalizedInput) ||
+            normalizedInput.StartsWith('/') ||
+            normalizedInput.StartsWith('\\'))
+        {
+            throw new UnauthorizedAccessException("Absolute storage paths are not permitted.");
+        }
+
+        var rootFull = Path.GetFullPath(RootPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var rootWithSep = rootFull + Path.DirectorySeparatorChar;
+        var candidateFull = Path.GetFullPath(Path.Combine(rootFull, normalizedInput));
+
+        if (!candidateFull.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new UnauthorizedAccessException("Storage path traversal outside the document root is not permitted.");
+        }
+
+        return candidateFull;
     }
 }

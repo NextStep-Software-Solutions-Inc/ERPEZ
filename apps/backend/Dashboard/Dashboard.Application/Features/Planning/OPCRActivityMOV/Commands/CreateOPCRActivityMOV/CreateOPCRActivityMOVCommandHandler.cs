@@ -1,4 +1,6 @@
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -6,7 +8,10 @@ using MediatR;
 
 namespace ERPEZ.Application.Features.Planning.OPCRActivityMOV.Commands.CreateOPCRActivityMOV;
 
-public class CreateOPCRActivityMOVCommandHandler(IUnitOfWork unitOfWork, IFileStorageService fileStorageService)
+public class CreateOPCRActivityMOVCommandHandler(
+    IUnitOfWork unitOfWork,
+    IFileStorageService fileStorageService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<CreateOPCRActivityMOVCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(CreateOPCRActivityMOVCommand request, CancellationToken cancellationToken)
@@ -43,7 +48,9 @@ public class CreateOPCRActivityMOVCommandHandler(IUnitOfWork unitOfWork, IFileSt
         // This enables the Planning Unit to aggregate all MOVs for a KPI across DUs
 
         // Promote the temporary file to permanent storage
-        var (url, _) = await fileStorageService.PromoteFileAsync(request.FileId, cancellationToken);
+        var (url, _) = fileRegistryService != null
+            ? await fileRegistryService.PromoteWorkflowFileAsync(request.FileId, FileAccessScope.TenantInternal, FileConfidentialityLevel.Internal, "OPCRActivityMOV", request.OPCRActivityId, cancellationToken)
+            : await fileStorageService.PromoteFileAsync(request.FileId, cancellationToken);
 
         // Extract filename from the URL (blob name format: {fileId}_{filename})
         var blobName = url.Split('/').Last();

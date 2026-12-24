@@ -3,7 +3,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ERPEZ.Application.Features.Procurement.NoticeOfAwards.Utils;
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Entities.Procurement;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -11,7 +13,9 @@ using MediatR;
 
 namespace ERPEZ.Application.Features.Procurement.NoticeOfAwards.Commands.LogNoticeOfAwardMilestone;
 
-public class LogNoticeOfAwardMilestoneCommandHandler(IUnitOfWork unitOfWork)
+public class LogNoticeOfAwardMilestoneCommandHandler(
+    IUnitOfWork unitOfWork,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<LogNoticeOfAwardMilestoneCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(LogNoticeOfAwardMilestoneCommand command, CancellationToken cancellationToken)
@@ -85,6 +89,17 @@ public class LogNoticeOfAwardMilestoneCommandHandler(IUnitOfWork unitOfWork)
         if (req.MilestoneType == NoticeOfAwardMilestoneType.ContractExecuted && requiresPerformanceSecurity && !hasSecurity)
         {
             return ApiResponse<Unit>.Fail("Performance Security must be posted before Contract Execution.");
+        }
+
+        if (req.FileId.HasValue && req.FileId.Value != Guid.Empty && fileRegistryService != null)
+        {
+            await fileRegistryService.PromoteWorkflowFileAsync(
+                req.FileId.Value,
+                FileAccessScope.TenantInternal,
+                FileConfidentialityLevel.Confidential,
+                "NoticeOfAwardMilestone",
+                noa.Id,
+                cancellationToken);
         }
 
         var existingMilestone = allMilestones.FirstOrDefault(m => m.MilestoneType == req.MilestoneType);

@@ -138,6 +138,7 @@ export interface SubmitApplicationItemBid {
   brand?: string | null
   model?: string | null
   brochureFileId?: string | null
+  brochureUploadToken?: string | null
 }
 
 export interface SubmitApplicationPayload {
@@ -147,7 +148,7 @@ export interface SubmitApplicationPayload {
   contactNumber: string
   tinNumber: string
   businessAddress: string
-  documents: Array<{ checklistItemId: string; fileId: string }>
+  documents: Array<{ checklistItemId: string; fileId: string; uploadToken?: string }>
   proposedBidAmount?: number
   deliveryPeriod?: string
   paymentTerms?: string

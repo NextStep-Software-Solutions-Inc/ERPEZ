@@ -1,5 +1,7 @@
 // CreateOPCRItemMOVCommandHandler.cs
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -9,7 +11,8 @@ namespace ERPEZ.Application.Features.Planning.OPCRItemMOV.Commands.CreateOPCRIte
 
 public class CreateOPCRItemMOVCommandHandler(
     IUnitOfWork unitOfWork,
-    IFileStorageService fileStorageService)
+    IFileStorageService fileStorageService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<CreateOPCRItemMOVCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(
@@ -33,7 +36,9 @@ public class CreateOPCRItemMOVCommandHandler(
                 $"A MOV with requirement name '{request.RequirementName}' already exists for this OPCR Item.");
 
         // Promote temp file to permanent storage → returns permanent URL
-        var (permanentUrl, _) = await fileStorageService.PromoteFileAsync(request.FileId, cancellationToken);
+        var (permanentUrl, _) = fileRegistryService != null
+            ? await fileRegistryService.PromoteWorkflowFileAsync(request.FileId, FileAccessScope.TenantInternal, FileConfidentialityLevel.Internal, "OPCRItemMOV", request.OPCRItemId, cancellationToken)
+            : await fileStorageService.PromoteFileAsync(request.FileId, cancellationToken);
 
         var entity = new Domain.Entities.Planning.OPCRItemMOV
         {

@@ -1,7 +1,9 @@
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Application.Features.Planning.Budgeting.MarketScoping.Dtos;
 using ERPEZ.Application.Features.Planning.Budgeting.MarketScoping.Validators;
 using ERPEZ.Domain.Entities.Planning;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -11,7 +13,8 @@ namespace ERPEZ.Application.Features.Planning.Budgeting.MarketScoping.Commands.C
 
 public class CreateMarketScopingCommandHandler(
     IUnitOfWork unitOfWork,
-    IFileStorageService fileStorageService)
+    IFileStorageService fileStorageService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<CreateMarketScopingCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(CreateMarketScopingCommand command, CancellationToken cancellationToken)
@@ -65,9 +68,16 @@ public class CreateMarketScopingCommandHandler(
                 {
                     try
                     {
-                        await fileStorageService.PromoteFileAsync(fileId);
+                        if (fileRegistryService != null)
+                        {
+                            await fileRegistryService.PromoteWorkflowFileAsync(fileId, FileAccessScope.TenantInternal, FileConfidentialityLevel.Internal, "MarketScoping", marketScoping.Id, cancellationToken);
+                        }
+                        else
+                        {
+                            await fileStorageService.PromoteFileAsync(fileId, cancellationToken);
+                        }
                     }
-                    catch
+                    catch (Exception ex) when (ex is not UnauthorizedAccessException and not InvalidOperationException)
                     {
                         // Ignore if file doesn't exist in temp storage or is already promoted
                     }
@@ -109,9 +119,16 @@ public class CreateMarketScopingCommandHandler(
                 {
                     try
                     {
-                        await fileStorageService.PromoteFileAsync(fileId);
+                        if (fileRegistryService != null)
+                        {
+                            await fileRegistryService.PromoteWorkflowFileAsync(fileId, FileAccessScope.TenantInternal, FileConfidentialityLevel.Internal, "MarketScoping", marketScoping.Id, cancellationToken);
+                        }
+                        else
+                        {
+                            await fileStorageService.PromoteFileAsync(fileId, cancellationToken);
+                        }
                     }
-                    catch
+                    catch (Exception ex) when (ex is not UnauthorizedAccessException and not InvalidOperationException)
                     {
                         // Ignore if file doesn't exist in temp storage or is already promoted
                     }

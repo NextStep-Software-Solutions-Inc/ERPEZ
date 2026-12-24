@@ -4,7 +4,9 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Entities.Procurement;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -12,7 +14,9 @@ using MediatR;
 
 namespace ERPEZ.Application.Features.Procurement.PurchaseOrders.Commands.CreatePurchaseOrder;
 
-public class CreatePurchaseOrderCommandHandler(IUnitOfWork unitOfWork) 
+public class CreatePurchaseOrderCommandHandler(
+    IUnitOfWork unitOfWork,
+    IFileRegistryService? fileRegistryService = null) 
     : IRequestHandler<CreatePurchaseOrderCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(CreatePurchaseOrderCommand request, CancellationToken cancellationToken)
@@ -353,8 +357,27 @@ public class CreatePurchaseOrderCommandHandler(IUnitOfWork unitOfWork)
                     return;
             }
 
+            var poId = Guid.NewGuid();
+            var supportingDocUrl = request.SupportingDocumentUrl;
+            if (!string.IsNullOrWhiteSpace(supportingDocUrl) && fileRegistryService != null)
+            {
+                var docMatch = Regex.Match(supportingDocUrl, @"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+                if (docMatch.Success && Guid.TryParse(docMatch.Value, out var supportingFileId))
+                {
+                    var (promotedUrl, _) = await fileRegistryService.PromoteWorkflowFileAsync(
+                        supportingFileId,
+                        FileAccessScope.TenantInternal,
+                        FileConfidentialityLevel.Internal,
+                        "PurchaseOrder",
+                        poId,
+                        cancellationToken);
+                    supportingDocUrl = promotedUrl;
+                }
+            }
+
             var purchaseOrder = new PurchaseOrder
             {
+                Id = poId,
                 PONumber = poNumber,
                 ProcurementMode = request.ProcurementMode,
                 SourceDocumentType = request.SourceDocumentType,
@@ -366,7 +389,7 @@ public class CreatePurchaseOrderCommandHandler(IUnitOfWork unitOfWork)
                 DateOfDelivery = request.DateOfDelivery,
                 DeliveryTerm = request.DeliveryTerm,
                 PaymentTerm = request.PaymentTerm,
-                SupportingDocumentUrl = request.SupportingDocumentUrl,
+                SupportingDocumentUrl = supportingDocUrl,
                 Status = StatusEnum.Draft,
                 TotalAmount = purchaseOrderItems.Sum(i => i.Amount),
                 PurchaseOrderItems = purchaseOrderItems

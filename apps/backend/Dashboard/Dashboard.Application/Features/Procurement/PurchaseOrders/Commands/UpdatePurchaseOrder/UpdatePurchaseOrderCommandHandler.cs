@@ -1,7 +1,10 @@
 using System;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Entities.Planning;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -9,7 +12,9 @@ using MediatR;
 
 namespace ERPEZ.Application.Features.Procurement.PurchaseOrders.Commands.UpdatePurchaseOrder;
 
-public class UpdatePurchaseOrderCommandHandler(IUnitOfWork unitOfWork) 
+public class UpdatePurchaseOrderCommandHandler(
+    IUnitOfWork unitOfWork,
+    IFileRegistryService? fileRegistryService = null) 
     : IRequestHandler<UpdatePurchaseOrderCommand, ApiResponse<bool>>
 {
     public async Task<ApiResponse<bool>> Handle(UpdatePurchaseOrderCommand request, CancellationToken cancellationToken)
@@ -100,7 +105,23 @@ public class UpdatePurchaseOrderCommandHandler(IUnitOfWork unitOfWork)
         purchaseOrder.DateOfDelivery = request.DateOfDelivery;
         purchaseOrder.DeliveryTerm = request.DeliveryTerm;
         purchaseOrder.PaymentTerm = request.PaymentTerm;
-        purchaseOrder.SupportingDocumentUrl = request.SupportingDocumentUrl;
+        var supportingDocUrl = request.SupportingDocumentUrl;
+        if (!string.IsNullOrWhiteSpace(supportingDocUrl) && fileRegistryService != null)
+        {
+            var docMatch = Regex.Match(supportingDocUrl, @"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+            if (docMatch.Success && Guid.TryParse(docMatch.Value, out var supportingFileId))
+            {
+                var (promotedUrl, _) = await fileRegistryService.PromoteWorkflowFileAsync(
+                    supportingFileId,
+                    FileAccessScope.TenantInternal,
+                    FileConfidentialityLevel.Internal,
+                    "PurchaseOrder",
+                    purchaseOrder.Id,
+                    cancellationToken);
+                supportingDocUrl = promotedUrl;
+            }
+        }
+        purchaseOrder.SupportingDocumentUrl = supportingDocUrl;
 
         unitOfWork.PurchaseOrderRepository.Update(purchaseOrder);
         await unitOfWork.SaveChangesAsync(cancellationToken);

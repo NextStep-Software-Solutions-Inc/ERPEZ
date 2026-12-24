@@ -22,10 +22,14 @@ public static class DependencyInjection
         var configuration = builder.Configuration;
         var env = builder.Environment;
         
-        // 1. Bind the AzureBlobStorage section to the Options class
+        // 1. Bind the AzureBlobStorage & FileRegistry sections to Options classes
         services.Configure<AzureBlobStorageOptions>(options => 
         {
             configuration.GetSection("AzureBlobStorage").Bind(options);
+        });
+        services.Configure<ERPEZ.Application.Options.FileRegistryOptions>(options =>
+        {
+            configuration.GetSection(ERPEZ.Application.Options.FileRegistryOptions.sectionName).Bind(options);
         });
 
         services.AddControllers()

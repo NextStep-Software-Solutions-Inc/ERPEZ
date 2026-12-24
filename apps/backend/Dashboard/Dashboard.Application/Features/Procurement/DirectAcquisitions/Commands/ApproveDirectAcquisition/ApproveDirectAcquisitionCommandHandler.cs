@@ -2,7 +2,9 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Entities.Procurement;
+using ERPEZ.Domain.Entities.Storage;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -13,7 +15,8 @@ namespace ERPEZ.Application.Features.Procurement.DirectAcquisitions.Commands.App
 public class ApproveDirectAcquisitionCommandHandler(
     IUnitOfWork unitOfWork,
     IFileStorageService fileStorageService,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    IFileRegistryService? fileRegistryService = null)
     : IRequestHandler<ApproveDirectAcquisitionCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(ApproveDirectAcquisitionCommand command, CancellationToken cancellationToken)
@@ -33,14 +36,16 @@ public class ApproveDirectAcquisitionCommandHandler(
 
             try
             {
-                var (promotedUrl, originalName) = await fileStorageService.PromoteFileAsync(req.ApprovedFileId.Value, cancellationToken);
+                var (promotedUrl, originalName) = fileRegistryService != null
+                    ? await fileRegistryService.PromoteWorkflowFileAsync(req.ApprovedFileId.Value, FileAccessScope.TenantInternal, FileConfidentialityLevel.Internal, "DirectAcquisition", da.Id, cancellationToken)
+                    : await fileStorageService.PromoteFileAsync(req.ApprovedFileId.Value, cancellationToken);
                 blobUrl = promotedUrl;
                 if (!string.IsNullOrEmpty(originalName))
                 {
                     fileName = originalName;
                 }
             }
-            catch
+            catch (Exception ex) when (ex is not UnauthorizedAccessException and not InvalidOperationException)
             {
                 // Fallback to storing metadata
             }

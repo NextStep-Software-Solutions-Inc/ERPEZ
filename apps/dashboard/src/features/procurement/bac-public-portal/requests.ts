@@ -61,28 +61,38 @@ export const validatePublicApplicationRequest = {
   },
 }
 
+export interface PublicUploadResult {
+  fileId: string
+  uploadToken?: string
+  expiresAtUtc?: string
+}
+
 export const uploadPublicFileRequest = {
-  fetcher: async (file: File): Promise<string> => {
+  fetcher: async ({ file, projectId }: { file: File; projectId: string }): Promise<PublicUploadResult> => {
     const formData = new FormData()
     formData.append('file', file)
+    formData.append('projectId', projectId)
 
-    try {
-      const response = await api.post<{ succeeded: boolean; data: string }>('/files/public/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      })
-      if (response.data?.succeeded && response.data.data) {
-        return response.data.data
+    const response = await api.post<{
+      succeeded: boolean
+      data: string | { fileId: string; uploadToken: string; expiresAtUtc?: string }
+      message?: string
+    }>('/files/public/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+
+    if (response.data?.succeeded && response.data.data) {
+      if (typeof response.data.data === 'string') {
+        return { fileId: response.data.data }
       }
-    } catch {
-      const response = await api.post<{ succeeded: boolean; data: string }>('/files/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      })
-      if (response.data?.succeeded && response.data.data) {
-        return response.data.data
+      return {
+        fileId: response.data.data.fileId,
+        uploadToken: response.data.data.uploadToken,
+        expiresAtUtc: response.data.data.expiresAtUtc,
       }
     }
 
-    throw new Error('File upload failed')
+    throw new Error(response.data?.message || 'File upload failed')
   },
 }
 

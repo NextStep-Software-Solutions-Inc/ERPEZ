@@ -1,6 +1,8 @@
 using ERPEZ.Domain.Entities.Planning;
 using ERPEZ.Domain.Entities.Procurement;
 using ERPEZ.Domain.Entities.AMS;
+using ERPEZ.Domain.Entities.Storage;
+using ERPEZ.Infrastructure.Persistence.Configurations.Storage;
 using ERPEZ.Infrastructure.Persistence.Configurations;
 using ERPEZ.Shared.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -78,6 +80,9 @@ public class ApplicationDbContext : DbContext
     public DbSet<AmsRolePermission>? AmsRolePermissions { get; set; }
     public DbSet<UserRoleAssignment>? UserRoleAssignments { get; set; }
     public DbSet<AmsLicenseSetting>? AmsLicenseSettings { get; set; }
+
+    // Centralized File Registry (WP-0.3)
+    public DbSet<StoredFileMetadata>? StoredFileMetadata { get; set; }
 
     //Planning
     public DbSet<WFPObjectiveActivity>? WFPObjectiveActivities { get; set; }
@@ -3734,6 +3739,7 @@ public class ApplicationDbContext : DbContext
         modelBuilder.ApplyConfiguration(new AmsRolePermissionConfiguration());
         modelBuilder.ApplyConfiguration(new UserRoleAssignmentConfiguration());
         modelBuilder.ApplyConfiguration(new AmsLicenseSettingConfiguration());
+        modelBuilder.ApplyConfiguration(new StoredFileMetadataConfiguration());
 
         // Apply Global Query Filters to all TenantScopedEntity types
         ApplyTenantFilters(modelBuilder);
