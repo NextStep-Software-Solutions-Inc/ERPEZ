@@ -342,7 +342,8 @@ public class PlatformAdminAndTenantIsolationAuthorizationTests : IDisposable
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim("sub", "break_glass_user_id"),
-            new Claim(ClaimTypes.Email, breakGlassEmail)
+            new Claim(ClaimTypes.Email, breakGlassEmail),
+            new Claim(PlatformAdminEmailPolicy.emailVerifiedClaim, "true")
         ], "TestAuth"));
 
         var context = new AuthorizationHandlerContext([requirement], principal, null);

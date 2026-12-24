@@ -114,6 +114,7 @@ public class PurchaseRequestController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("eligible-ppmps")]
+    [HasPermission(Permissions.Procurement.prCreate)]
     [ProducesResponseType(typeof(ApiResponse<List<EligiblePPMPResponse>>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -136,6 +137,7 @@ public class PurchaseRequestController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("eligible-aprs")]
+    [HasPermission(Permissions.Procurement.prCreate)]
     [ProducesResponseType(typeof(ApiResponse<List<EligibleAPRResponse>>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

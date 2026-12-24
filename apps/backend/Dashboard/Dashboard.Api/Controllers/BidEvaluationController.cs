@@ -11,7 +11,9 @@ using ERPEZ.Application.Features.Procurement.BidEvaluations.Commands.SubmitBiddi
 using ERPEZ.Application.Features.Procurement.BidEvaluations.Dtos;
 using ERPEZ.Application.Features.Procurement.BidEvaluations.Queries.GetProjectBidEvaluation;
 using ERPEZ.Application.Features.Procurement.BidEvaluations.Queries.GetProjectBiddingSubmissions;
+using ERPEZ.Shared.Authorization;
 using ERPEZ.Shared.Common;
+using ERPEZ.Shared.Constants;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -20,6 +22,8 @@ namespace ERPEZ.Api.Controllers;
 
 [Route("bac/projects/{projectId:guid}")]
 [ApiController]
+[Authorize]
+[HasPermission(Permissions.Procurement.bacManage)]
 public class BidEvaluationController(ISender mediator) : ControllerBase
 {
     /// <summary>

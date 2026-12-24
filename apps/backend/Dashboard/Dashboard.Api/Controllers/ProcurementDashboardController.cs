@@ -10,7 +10,9 @@ using ERPEZ.Application.Features.Procurement.Dashboard.Queries.GetBudgetBurnAnal
 using ERPEZ.Application.Features.Procurement.Dashboard.Queries.GetSupplierPerformanceDetail;
 using ERPEZ.Application.Features.Procurement.Dashboard.Queries.GetProcurementAuditTrail;
 using ERPEZ.Application.Features.Procurement.Dashboard.Queries.Reports;
+using ERPEZ.Shared.Authorization;
 using ERPEZ.Shared.Common;
+using ERPEZ.Shared.Constants;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -26,6 +28,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     // ── Core Overview & Analytics Endpoints ────────────────────────────────────
 
     [HttpGet("summary")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<ProcurementDashboardSummaryDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetSummary(
         [FromQuery] int fiscalYear,
@@ -51,6 +54,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("scorecard")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<ProcurementHealthScorecardDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetScorecard(
         [FromQuery] int fiscalYear,
@@ -76,6 +80,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("bottleneck")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<ProcurementBottleneckDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetBottleneck(
         [FromQuery] int fiscalYear,
@@ -101,6 +106,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("analytics")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<ProcurementDashboardAnalyticsDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAnalytics(
         [FromQuery] int fiscalYear,
@@ -126,6 +132,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("contract-risk")]
+    [HasPermission(Permissions.Procurement.contractView)]
     [ProducesResponseType(typeof(ApiResponse<ProcurementContractRiskDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetContractRisk(
         [FromQuery] int fiscalYear,
@@ -151,6 +158,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("budget-burn")]
+    [HasPermission(Permissions.Procurement.contractView)]
     [ProducesResponseType(typeof(ApiResponse<BudgetBurnAnalyticsDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetBudgetBurn(
         [FromQuery] int fiscalYear,
@@ -166,6 +174,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("supplier-performance/{supplierId:guid}")]
+    [HasPermission(Permissions.Procurement.supplierView)]
     [ProducesResponseType(typeof(ApiResponse<SupplierPerformanceDetailDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetSupplierPerformance([FromRoute] Guid supplierId)
     {
@@ -174,6 +183,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("audit-trail")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<List<ProcurementAuditLogItemDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAuditTrail([FromQuery] int limit = 20)
     {
@@ -184,6 +194,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     // ── 9 Paginated Report Table Endpoints ─────────────────────────────────────
 
     [HttpGet("reports/purchase-requests")]
+    [HasPermission(Permissions.Procurement.prManage)]
     [ProducesResponseType(typeof(PaginatedApiResponse<PRReportDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetPRReport([FromQuery] GetPRReportQuery query)
     {
@@ -192,6 +203,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("reports/consolidated-prs")]
+    [HasPermission(Permissions.Procurement.prManage)]
     [ProducesResponseType(typeof(PaginatedApiResponse<ConsolidatedPRReportDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetConsolidatedPRReport([FromQuery] GetConsolidatedPRReportQuery query)
     {
@@ -200,6 +212,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("reports/rfqs")]
+    [HasPermission(Permissions.Procurement.rfqManage)]
     [ProducesResponseType(typeof(PaginatedApiResponse<RFQReportDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetRFQReport([FromQuery] GetRFQReportQuery query)
     {
@@ -208,6 +221,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("reports/notices-of-award")]
+    [HasPermission(Permissions.Procurement.awardView)]
     [ProducesResponseType(typeof(PaginatedApiResponse<NOAReportDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetNOAReport([FromQuery] GetNOAReportQuery query)
     {
@@ -216,6 +230,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("reports/notices-to-proceed")]
+    [HasPermission(Permissions.Procurement.ntpView)]
     [ProducesResponseType(typeof(PaginatedApiResponse<NTPReportDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetNTPReport([FromQuery] GetNTPReportQuery query)
     {
@@ -224,6 +239,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("reports/purchase-orders")]
+    [HasPermission(Permissions.Procurement.poManage)]
     [ProducesResponseType(typeof(PaginatedApiResponse<POReportDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetPOReport([FromQuery] GetPOReportQuery query)
     {
@@ -232,6 +248,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("reports/contracts")]
+    [HasPermission(Permissions.Procurement.contractView)]
     [ProducesResponseType(typeof(PaginatedApiResponse<ContractReportDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetContractReport([FromQuery] GetContractReportQuery query)
     {
@@ -240,6 +257,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("reports/direct-contracting")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(PaginatedApiResponse<DirectContractingReportDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetDirectContractingReport([FromQuery] GetDirectContractingReportQuery query)
     {
@@ -248,6 +266,7 @@ public class ProcurementDashboardController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("reports/direct-acquisition")]
+    [HasPermission(Permissions.Procurement.directAcquisitionView)]
     [ProducesResponseType(typeof(PaginatedApiResponse<DirectAcquisitionReportDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetDirectAcquisitionReport([FromQuery] GetDirectAcquisitionReportQuery query)
     {

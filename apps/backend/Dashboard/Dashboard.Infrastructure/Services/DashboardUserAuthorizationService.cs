@@ -5,7 +5,9 @@ using ERPEZ.Shared.Constants;
 using ERPEZ.Shared.Interfaces;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using ERPEZ.Shared.Authorization;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 
 namespace ERPEZ.Infrastructure.Services;
 
@@ -18,7 +20,8 @@ namespace ERPEZ.Infrastructure.Services;
 public class DashboardUserAuthorizationService(
     ApplicationDbContext dbContext,
     IMemoryCache memoryCache,
-    IHttpContextAccessor? httpContextAccessor = null) : IUserAuthorizationService
+    IHttpContextAccessor? httpContextAccessor = null,
+    IConfiguration? configuration = null) : IUserAuthorizationService
 {
     private const string cacheKeyPrefix = "perms:ams:";
     private static readonly TimeSpan slidingExpiration = TimeSpan.FromMinutes(5);
@@ -76,10 +79,7 @@ public class DashboardUserAuthorizationService(
 
         var normalizedCallerEmail = callerEmail?.Trim().ToLowerInvariant();
 
-        var isPlatformAdminEmail = !string.IsNullOrEmpty(normalizedCallerEmail) &&
-            (normalizedCallerEmail == "jeanmaureal@gmail.com" || normalizedCallerEmail == "superadmin@erpez.dev");
-
-        if (isPlatformAdminEmail)
+        if (PlatformAdminEmailPolicy.IsConfiguredPlatformAdmin(callerPrincipal, configuration))
         {
             callerIsAdmin = true;
         }
@@ -155,15 +155,17 @@ public class DashboardUserAuthorizationService(
 
         if (callerIsAdmin && !isExplicitBoundedRole)
         {
-            var allPerms = Permissions.GetAllPermissions().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            // WP-0.2: Tenant System Administrators receive tenant operational permissions only —
+            // never platform.* keys, admin.tenants.manage, or statutory HoPE approval permissions.
+            var tenantOperationalPerms = Permissions.GetTenantOperationalPermissions().ToHashSet(StringComparer.OrdinalIgnoreCase);
             var cacheOptionsAdmin = new MemoryCacheEntryOptions
             {
                 SlidingExpiration = slidingExpiration,
                 AbsoluteExpirationRelativeToNow = absoluteExpiration
             };
-            memoryCache.Set(cacheKey, allPerms, cacheOptionsAdmin);
+            memoryCache.Set(cacheKey, tenantOperationalPerms, cacheOptionsAdmin);
             userCacheKeys.GetOrAdd(externalIdentityId.Trim().ToLowerInvariant(), _ => new ConcurrentBag<string>()).Add(cacheKey);
-            return allPerms;
+            return tenantOperationalPerms;
         }
 
         var permissionsSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

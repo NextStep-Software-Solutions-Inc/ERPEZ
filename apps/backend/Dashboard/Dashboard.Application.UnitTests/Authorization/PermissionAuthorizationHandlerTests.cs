@@ -100,22 +100,26 @@ public class PermissionAuthorizationHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_WhenSuperAdmin_ShouldBypassAndSucceed()
+    public async Task HandleAsync_WhenSuperAdmin_ShouldBypassPlatformPermissionAndFailClosedOnTenantMutation()
     {
         // Arrange
-        var requirement = new PermissionRequirement(Permissions.Planning.libCreate);
+        var platformReq = new PermissionRequirement(Permissions.Platform.pricingManage);
+        var tenantMutationReq = new PermissionRequirement(Permissions.Planning.libCreate);
         var claims = new[]
         {
             new Claim("sub", "superadmin-123"),
             new Claim("is_super_admin", "true")
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
-        var context = new AuthorizationHandlerContext([requirement], principal, null);
+        var platformCtx = new AuthorizationHandlerContext([platformReq], principal, null);
+        var mutationCtx = new AuthorizationHandlerContext([tenantMutationReq], principal, null);
 
         // Act
-        await handler.HandleAsync(context);
+        await handler.HandleAsync(platformCtx);
+        await handler.HandleAsync(mutationCtx);
 
-        // Assert
-        context.HasSucceeded.Should().BeTrue();
+        // Assert: WP-0.2 explicit allowlist — platform permission succeeds, tenant mutation fails closed
+        platformCtx.HasSucceeded.Should().BeTrue();
+        mutationCtx.HasSucceeded.Should().BeFalse();
     }
 }

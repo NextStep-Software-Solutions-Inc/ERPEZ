@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using ERPEZ.Shared.Authorization;
 using ERPEZ.Shared.Enums;
 using ERPEZ.Shared.Interfaces;
 using ERPEZ.Shared.Models;
@@ -56,20 +57,7 @@ public class CachedTenantAccessService(
             ?? request.User.FindFirstValue("super_admin")
             ?? request.User.FindFirstValue("is_platform_admin");
         var roleClaim = request.User.FindFirstValue(ClaimTypes.Role) ?? request.User.FindFirstValue("role");
-        var userEmail = request.User.FindFirstValue(ClaimTypes.Email)
-            ?? request.User.FindFirstValue("email")
-            ?? request.User.FindFirstValue("primary_email_address");
-        var normalizedEmail = userEmail?.Trim().ToLowerInvariant();
-
-        var configuredEmailsRaw = configuration["PlatformAdmin:Emails"]
-            ?? Environment.GetEnvironmentVariable("PLATFORM_ADMIN_EMAILS");
-
-        var isPlatformAdminByEmail = !string.IsNullOrEmpty(normalizedEmail) &&
-            !string.IsNullOrWhiteSpace(configuredEmailsRaw) &&
-            configuredEmailsRaw
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(e => e.ToLowerInvariant())
-                .Contains(normalizedEmail);
+        var isPlatformAdminByEmail = PlatformAdminEmailPolicy.IsConfiguredPlatformAdmin(request.User, configuration);
 
         if ((bool.TryParse(isSuperAdminClaim, out var isSa) && isSa) || 
             request.User.IsInRole("SuperAdmin") ||

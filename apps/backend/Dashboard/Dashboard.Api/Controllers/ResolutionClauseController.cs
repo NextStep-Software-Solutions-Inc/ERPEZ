@@ -6,7 +6,9 @@ using ERPEZ.Application.Features.Planning.ResolutionClause.Commands.UpdateResolu
 using ERPEZ.Application.Features.Planning.ResolutionClause.Dtos;
 using ERPEZ.Application.Features.Planning.ResolutionClause.Queries.GetResolutionClauseById;
 using ERPEZ.Application.Features.Planning.ResolutionClause.Queries.GetResolutionClauses;
+using ERPEZ.Shared.Authorization;
 using ERPEZ.Shared.Common;
+using ERPEZ.Shared.Constants;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -15,6 +17,8 @@ namespace ERPEZ.Api.Controllers;
 
 [Route("resolution-clauses")]
 [ApiController]
+[Authorize]
+[HasPermission(Permissions.Procurement.bacManage)]
 public class ResolutionClauseController(ISender mediator) : ControllerBase
 {
     [HttpPost]

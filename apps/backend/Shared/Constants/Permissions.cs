@@ -86,6 +86,17 @@ public static class Permissions
         public const string bacManage = "procurement.bac.manage";
         public const string aobManage = "procurement.aob.manage";
         public const string poManage = "procurement.po.manage";
+        public const string awardView = "procurement.award.view";
+        public const string awardApprove = "procurement.award.approve";
+        public const string contractView = "procurement.contract.view";
+        public const string contractManage = "procurement.contract.manage";
+        public const string contractApprove = "procurement.contract.approve";
+        public const string ntpView = "procurement.ntp.view";
+        public const string ntpManage = "procurement.ntp.manage";
+        public const string ntpIssue = "procurement.ntp.issue";
+        public const string directAcquisitionView = "procurement.direct_acquisition.view";
+        public const string directAcquisitionManage = "procurement.direct_acquisition.manage";
+        public const string directAcquisitionApprove = "procurement.direct_acquisition.approve";
         public const string procurementLibraryView = "procurement.procurement_library.view";
         public const string procurementLibraryManage = "procurement.procurement_library.manage";
         public const string procurementThresholdsManage = "procurement.procurement_thresholds.manage";
@@ -194,6 +205,17 @@ public static class Permissions
             Procurement.bacManage,
             Procurement.aobManage,
             Procurement.poManage,
+            Procurement.awardView,
+            Procurement.awardApprove,
+            Procurement.contractView,
+            Procurement.contractManage,
+            Procurement.contractApprove,
+            Procurement.ntpView,
+            Procurement.ntpManage,
+            Procurement.ntpIssue,
+            Procurement.directAcquisitionView,
+            Procurement.directAcquisitionManage,
+            Procurement.directAcquisitionApprove,
             Procurement.procurementLibraryView,
             Procurement.procurementLibraryManage,
             Procurement.procurementThresholdsManage,
@@ -222,4 +244,103 @@ public static class Permissions
             Platform.databaseSiloManage
         ];
     }
+
+    /// <summary>
+    /// Statutory tenant approval and issuance permissions (RA 12009 / HoPE or formally delegated authority).
+    /// Excluded from tenant System Administrator defaults and hard-blocked from Platform Administrator bypass.
+    /// </summary>
+    public static IReadOnlySet<string> StatutoryTenantApprovalPermissions { get; } =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            Procurement.awardApprove,
+            Procurement.contractApprove,
+            Procurement.ntpIssue,
+            Procurement.directAcquisitionApprove
+        };
+
+    /// <summary>
+    /// Platform-plane permissions that must never be granted to tenant-scoped roles.
+    /// </summary>
+    public static IReadOnlySet<string> PlatformPermissionsSet { get; } =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            Platform.pricingView,
+            Platform.pricingManage,
+            Platform.subscribersView,
+            Platform.fleetManage,
+            Platform.databaseSiloManage,
+            Admin.tenantsManage,
+            "platform.tenants.view",
+            "platform.tenants.manage",
+            "platform.users.view",
+            "platform.users.manage",
+            "platform.settings.view",
+            "platform.settings.manage",
+            "platform.subscriptions.manage",
+            "platform.licenses.manage",
+            "platform.audit_logs.view",
+            "platform.inquiries.view",
+            "platform.inquiries.manage"
+        };
+
+    /// <summary>
+    /// Explicit allowlist of tenant read-only permissions that a verified Platform Administrator
+    /// may satisfy in cross-tenant support/spectator mode (with mandatory audit logging).
+    /// Unknown permissions and any *.manage / mutation / statutory key fail closed.
+    /// </summary>
+    public static IReadOnlySet<string> PlatformSupportReadOnlyAllowlist { get; } =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            // Planning read-only
+            Planning.viewGlobalDashboard,
+            Planning.viewOfficeDashboard,
+            Planning.libView,
+            Planning.wfpView,
+            Planning.opcrView,
+            Planning.kpiView,
+            Planning.fiscalYearView,
+            Planning.budgetCallView,
+            Planning.marketScopingView,
+            // Finance read-only
+            Finance.uacsView,
+            // Procurement read-only
+            Procurement.ppmpView,
+            Procurement.procurementLibraryView,
+            Procurement.biddingDocumentsView,
+            Procurement.supplierView,
+            Procurement.awardView,
+            Procurement.contractView,
+            Procurement.ntpView,
+            Procurement.directAcquisitionView,
+            // Tenant admin read-only
+            Admin.orgStructureView,
+            Admin.systemAdminView,
+            Admin.operationalRolesView,
+            "tenant.workspace.view",
+            "tenant.members.view",
+            "tenant.roles.view",
+            "tenant.billing.view",
+            "tenant.invoices.view",
+            "tenant.subscriptions.view",
+            "tenant.licenses.view",
+            "tenant.modules.view"
+        };
+
+    public static bool IsStatutoryTenantApprovalPermission(string? permission) =>
+        !string.IsNullOrWhiteSpace(permission) && StatutoryTenantApprovalPermissions.Contains(permission);
+
+    public static bool IsPlatformPermission(string? permission) =>
+        !string.IsNullOrWhiteSpace(permission) && PlatformPermissionsSet.Contains(permission);
+
+    public static bool IsPlatformSupportReadOnlyAllowed(string? permission) =>
+        !string.IsNullOrWhiteSpace(permission) && PlatformSupportReadOnlyAllowlist.Contains(permission);
+
+    /// <summary>
+    /// Returns all tenant operational permissions for tenant-level System Administrators.
+    /// Explicitly excludes all platform.* keys, admin.tenants.manage, and statutory HoPE approval keys.
+    /// </summary>
+    public static IReadOnlyList<string> GetTenantOperationalPermissions() =>
+        GetAllPermissions()
+            .Where(p => !PlatformPermissionsSet.Contains(p) && !StatutoryTenantApprovalPermissions.Contains(p))
+            .ToList();
 }

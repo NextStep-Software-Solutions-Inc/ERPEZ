@@ -19,7 +19,9 @@ using ERPEZ.Application.Features.Procurement.NoticeOfAwards.Queries.GetNoticeOfA
 using ERPEZ.Application.Features.Procurement.NoticeOfAwards.Queries.GetNoticeOfAwardSummary;
 using ERPEZ.Application.Features.Procurement.NoticeOfAwards.Queries.GetApprovedNoasAvailableForPO;
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Shared.Authorization;
 using ERPEZ.Shared.Common;
+using ERPEZ.Shared.Constants;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -31,6 +33,7 @@ namespace ERPEZ.Api.Controllers;
 /// </summary>
 [Route("notice-of-awards")]
 [ApiController]
+[Authorize]
 public class NoticeOfAwardController(ISender mediator, ICurrentUserService currentUserService) : ControllerBase
 {
     private (Guid actorId, string actorName) GetCurrentActor()
@@ -47,7 +50,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Get paginated list of Notice of Award records with Sieve filtering, sorting, and SLA status
     /// </summary>
     [HttpGet]
-    [ProducesResponseType(typeof(PaginatedApiResponse<NoticeOfAwardListDto>), StatusCodes.Status200OK)]
+    [HasPermission(Permissions.Procurement.awardView)]    [ProducesResponseType(typeof(PaginatedApiResponse<NoticeOfAwardListDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetNoticeOfAwards([FromQuery] GetNoticeOfAwardsQuery query)
     {
         var result = await mediator.Send(query);
@@ -58,6 +61,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Get approved Notice of Awards that are available for Purchase Order creation (not linked to an active PO)
     /// </summary>
     [HttpGet("available-for-po")]
+    [HasPermission(Permissions.Procurement.poManage)]
     [ProducesResponseType(typeof(ApiResponse<List<AvailableNoaDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAvailableNoasForPO()
     {
@@ -69,6 +73,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Get aggregate statistics and summary metrics for NOA workspace cards and SLA tracking
     /// </summary>
     [HttpGet("summary")]
+    [HasPermission(Permissions.Procurement.awardView)]
     [ProducesResponseType(typeof(ApiResponse<NoticeOfAwardSummaryDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetSummary()
     {
@@ -80,6 +85,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Get approved Award Recommendation BAC Resolutions eligible for new NOA issuance
     /// </summary>
     [HttpGet("available-resolutions")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<List<AvailableAwardBacResolutionDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAvailableResolutions()
     {
@@ -91,6 +97,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Get single Notice of Award detail by ID including line items, SLA state, signed file, and workflow history
     /// </summary>
     [HttpGet("{id}")]
+    [HasPermission(Permissions.Procurement.awardView)]
     [ProducesResponseType(typeof(ApiResponse<NoticeOfAwardDetailDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id)
@@ -103,7 +110,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Create a new Notice of Award in Draft status
     /// </summary>
     [HttpPost]
-    [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status201Created)]
+    [HasPermission(Permissions.Procurement.bacManage)]    [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Create([FromBody] CreateNoticeOfAwardRequest request)
     {
@@ -119,6 +126,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Update header details of a Draft or Returned Notice of Award
     /// </summary>
     [HttpPut("{id}")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -134,6 +142,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Submit a Draft or Returned Notice of Award to HoPE for approval
     /// </summary>
     [HttpPost("{id}/submit")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -149,6 +158,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Approve and issue Notice of Award as HoPE, commencing the 10-day contract execution SLA
     /// </summary>
     [HttpPost("{id}/approve")]
+    [HasPermission(Permissions.Procurement.awardApprove)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -164,6 +174,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Return a Notice of Award to Procurement Staff for revision
     /// </summary>
     [HttpPost("{id}/return")]
+    [HasPermission(Permissions.Procurement.awardApprove)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -179,6 +190,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Log contract execution milestone (Conforme Received, Performance Security Posted, or Contract Executed)
     /// </summary>
     [HttpPost("{id}/milestones")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -194,6 +206,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Record justification explanation for delayed contract execution
     /// </summary>
     [HttpPost("{id}/justification")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -209,6 +222,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Record cascade decision to refer forfeiture and next-ranked bidder evaluation to BAC
     /// </summary>
     [HttpPost("{id}/cascade-decision")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -224,6 +238,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Delete a Draft Notice of Award
     /// </summary>
     [HttpDelete("{id}")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -239,6 +254,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Generate and persist official Notice of Award PDF document
     /// </summary>
     [HttpPost("{id:guid}/generate-document")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -258,6 +274,7 @@ public class NoticeOfAwardController(ISender mediator, ICurrentUserService curre
     /// Stream official server-rendered Notice of Award PDF directly (inline preview / download)
     /// </summary>
     [HttpGet("{id:guid}/pdf")]
+    [HasPermission(Permissions.Procurement.awardView)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetPdf(Guid id)

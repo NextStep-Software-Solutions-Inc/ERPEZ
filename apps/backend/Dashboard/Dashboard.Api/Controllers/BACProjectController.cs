@@ -48,6 +48,7 @@ public class BACProjectController(ISender mediator) : ControllerBase
     // ── Bidding Schedule & Master Calendar Endpoints ─────────────────────────
 
     [HttpPost("resolutions/{resolutionId}/schedule")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<BiddingScheduleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GenerateSchedule(Guid resolutionId, [FromBody] GenerateScheduleApiRequest request)
@@ -64,6 +65,7 @@ public class BACProjectController(ISender mediator) : ControllerBase
     }
 
     [HttpPost("resolutions/{resolutionId}/schedule/regenerate")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<BiddingScheduleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> RegenerateSchedule(Guid resolutionId, [FromBody] RegenerateScheduleApiRequest request)
@@ -79,6 +81,7 @@ public class BACProjectController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("resolutions/{resolutionId}/schedule")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<BiddingScheduleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetScheduleByResolutionId(Guid resolutionId)
@@ -88,6 +91,7 @@ public class BACProjectController(ISender mediator) : ControllerBase
     }
 
     [HttpPatch("schedules/{scheduleId}/milestones/{milestoneId}")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<BiddingScheduleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> UpdateMilestone(Guid scheduleId, Guid milestoneId, [FromBody] UpdateMilestoneApiRequest request)
@@ -105,6 +109,7 @@ public class BACProjectController(ISender mediator) : ControllerBase
     }
 
     [HttpPatch("schedules/{scheduleId}/milestones/{milestoneId}/complete")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<BiddingScheduleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> SetMilestoneCompletion(Guid scheduleId, Guid milestoneId, [FromBody] SetMilestoneCompletionApiRequest request)
@@ -120,6 +125,7 @@ public class BACProjectController(ISender mediator) : ControllerBase
     }
 
     [HttpPost("schedules/{scheduleId}/confirm")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<BiddingScheduleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ConfirmSchedule(Guid scheduleId, [FromBody] ConfirmScheduleApiRequest request)
@@ -133,6 +139,7 @@ public class BACProjectController(ISender mediator) : ControllerBase
     }
 
     [HttpPost("schedules/{scheduleId}/lock")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<BiddingScheduleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> LockSchedule(Guid scheduleId, [FromBody] LockScheduleApiRequest request)
@@ -146,6 +153,7 @@ public class BACProjectController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("schedules")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<List<BiddingScheduleResponse>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAllSchedules()
     {
@@ -298,6 +306,7 @@ public class BACProjectController(ISender mediator) : ControllerBase
     }
 
     [HttpGet("calendar-events/summary")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<CalendarSummaryResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetCalendarEventsSummary([FromQuery] GetCalendarEventsSummaryQuery query)
     {
@@ -334,6 +343,7 @@ public class BACProjectController(ISender mediator) : ControllerBase
 
     //[Authorize(Roles = "BAC_Officer")]
     [HttpPost("projects/{id}/return")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

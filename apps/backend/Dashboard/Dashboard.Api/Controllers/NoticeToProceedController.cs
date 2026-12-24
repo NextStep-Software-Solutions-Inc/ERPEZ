@@ -16,7 +16,9 @@ using ERPEZ.Application.Features.Procurement.NoticeToProceeds.Queries.GetNoticeT
 using ERPEZ.Application.Features.Procurement.NoticeToProceeds.Queries.GetNoticeToProceeds;
 using ERPEZ.Application.Features.Procurement.NoticeToProceeds.Queries.GetNoticeToProceedSummary;
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Shared.Authorization;
 using ERPEZ.Shared.Common;
+using ERPEZ.Shared.Constants;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -44,6 +46,7 @@ public class NoticeToProceedController(ISender mediator, ICurrentUserService? cu
     /// Get paginated list of Notice to Proceed records with Sieve filtering, sorting, and status filter.
     /// </summary>
     [HttpGet]
+    [HasPermission(Permissions.Procurement.ntpView)]
     [ProducesResponseType(typeof(PaginatedApiResponse<NoticeToProceedListDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetNoticeToProceeds([FromQuery] GetNoticeToProceedsQuery query)
     {
@@ -55,6 +58,7 @@ public class NoticeToProceedController(ISender mediator, ICurrentUserService? cu
     /// Get aggregate statistics and summary metrics for the Notice to Proceed workspace.
     /// </summary>
     [HttpGet("summary")]
+    [HasPermission(Permissions.Procurement.ntpView)]
     [ProducesResponseType(typeof(ApiResponse<NoticeToProceedSummaryDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetSummary()
     {
@@ -66,6 +70,7 @@ public class NoticeToProceedController(ISender mediator, ICurrentUserService? cu
     /// Get approved/executed contracts eligible for new NTP creation (no active NTP linked).
     /// </summary>
     [HttpGet("available-contracts")]
+    [HasPermission(Permissions.Procurement.ntpView)]
     [ProducesResponseType(typeof(ApiResponse<List<AvailableContractForNoticeToProceedDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAvailableContracts()
     {
@@ -77,6 +82,7 @@ public class NoticeToProceedController(ISender mediator, ICurrentUserService? cu
     /// Get single Notice to Proceed detail by ID including linked Contract, projected items, and audit metadata.
     /// </summary>
     [HttpGet("{id:guid}")]
+    [HasPermission(Permissions.Procurement.ntpView)]
     [ProducesResponseType(typeof(ApiResponse<NoticeToProceedDetailDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id)
@@ -89,6 +95,7 @@ public class NoticeToProceedController(ISender mediator, ICurrentUserService? cu
     /// Get the active Notice to Proceed linked to a specific Contract ID.
     /// </summary>
     [HttpGet("contract/{contractId:guid}")]
+    [HasPermission(Permissions.Procurement.ntpView)]
     [ProducesResponseType(typeof(ApiResponse<NoticeToProceedDetailDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetByContractId(Guid contractId)
     {
@@ -100,6 +107,7 @@ public class NoticeToProceedController(ISender mediator, ICurrentUserService? cu
     /// Create a new Notice to Proceed in Draft status linked to an approved/executed Contract.
     /// </summary>
     [HttpPost]
+    [HasPermission(Permissions.Procurement.ntpManage)]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Create([FromBody] CreateNoticeToProceedCommand command)
@@ -114,6 +122,7 @@ public class NoticeToProceedController(ISender mediator, ICurrentUserService? cu
     /// Update header details of a Draft Notice to Proceed.
     /// </summary>
     [HttpPut("{id:guid}")]
+    [HasPermission(Permissions.Procurement.ntpManage)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -128,6 +137,7 @@ public class NoticeToProceedController(ISender mediator, ICurrentUserService? cu
     /// Freezes audit snapshots (Supplier, Project, Contract Price) for historical immutability.
     /// </summary>
     [HttpPost("{id:guid}/issue")]
+    [HasPermission(Permissions.Procurement.ntpIssue)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -142,6 +152,7 @@ public class NoticeToProceedController(ISender mediator, ICurrentUserService? cu
     /// Record contractor/supplier acknowledgment and receipt date (conforme) per GPPB standard form.
     /// </summary>
     [HttpPost("{id:guid}/record-receipt")]
+    [HasPermission(Permissions.Procurement.ntpManage)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -155,6 +166,7 @@ public class NoticeToProceedController(ISender mediator, ICurrentUserService? cu
     /// Cancel an active Notice to Proceed with justification reason.
     /// </summary>
     [HttpPost("{id:guid}/cancel")]
+    [HasPermission(Permissions.Procurement.ntpManage)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -168,6 +180,7 @@ public class NoticeToProceedController(ISender mediator, ICurrentUserService? cu
     /// Delete a Notice to Proceed in Draft status.
     /// </summary>
     [HttpDelete("{id:guid}")]
+    [HasPermission(Permissions.Procurement.ntpManage)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -181,6 +194,7 @@ public class NoticeToProceedController(ISender mediator, ICurrentUserService? cu
     /// Generate and persist official Notice to Proceed PDF document in GeneratedDocuments storage.
     /// </summary>
     [HttpPost("{id:guid}/generate-document")]
+    [HasPermission(Permissions.Procurement.ntpManage)]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -200,6 +214,7 @@ public class NoticeToProceedController(ISender mediator, ICurrentUserService? cu
     /// Stream official server-rendered Notice to Proceed PDF directly (inline preview / download).
     /// </summary>
     [HttpGet("{id:guid}/pdf")]
+    [HasPermission(Permissions.Procurement.ntpView)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetPdf(Guid id)

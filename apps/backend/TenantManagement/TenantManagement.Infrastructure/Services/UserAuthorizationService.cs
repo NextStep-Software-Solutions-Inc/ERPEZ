@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Security.Claims;
+using ERPEZ.Shared.Authorization;
 using ERPEZ.Shared.Interfaces;
 using ERPEZ.TenantManagement.Domain.Constants;
 using ERPEZ.TenantManagement.Domain.Enums;
@@ -22,6 +24,8 @@ public class UserAuthorizationService(
     private const string cacheKeyPrefix = "perms:";
     private static readonly TimeSpan slidingExpiration = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan absoluteExpiration = TimeSpan.FromMinutes(15);
+    // Tracks every operating-role variant cached per identity so invalidation clears all of them.
+    private static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> trackedCacheKeys = new();
 
     public async Task<bool> HasPermissionAsync(
         string externalIdentityId,
@@ -50,10 +54,7 @@ public class UserAuthorizationService(
             return true;
         if (permission.Equals(TenantPermissions.rolesManage, StringComparison.OrdinalIgnoreCase) && permissions.Contains("admin.roles.manage"))
             return true;
-        if (permission.Equals("admin.tenants.manage", StringComparison.OrdinalIgnoreCase) && permissions.Contains(PlatformPermissions.tenantsManage))
-            return true;
-        if (permission.Equals(PlatformPermissions.tenantsManage, StringComparison.OrdinalIgnoreCase) && permissions.Contains("admin.tenants.manage"))
-            return true;
+        // WP-0.2: admin.tenants.manage <-> platform.tenants.manage equivalence removed to prevent tenant-to-platform escalation.
 
         return false;
     }
@@ -69,8 +70,15 @@ public class UserAuthorizationService(
             return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
 
+        string? activeOperatingRole = null;
+        if (httpContextAccessor?.HttpContext?.Request.Headers.TryGetValue("X-Operating-Role", out var opRoleHeader) == true)
+        {
+            activeOperatingRole = opRoleHeader.FirstOrDefault()?.Trim();
+        }
+
+        // The active operating role changes the effective permission set, so it must be part of the cache key.
         var tenantKey = tenantId?.ToString() ?? "platform";
-        var cacheKey = $"{cacheKeyPrefix}{tenantKey}:{externalIdentityId}";
+        var cacheKey = BuildCacheKey(tenantKey, externalIdentityId, activeOperatingRole);
 
         if (memoryCache.TryGetValue(cacheKey, out HashSet<string>? cachedPerms) && cachedPerms != null)
         {
@@ -79,32 +87,10 @@ public class UserAuthorizationService(
 
         var permissionsSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // 0. SuperAdmin or Platform Admin explicit identity bypass
-        if (externalIdentityId.Equals("dev_superadmin", StringComparison.OrdinalIgnoreCase))
-        {
-            return PlatformPermissions.all;
-        }
-
-        // Resolve caller context from headers/claims
-        string? callerEmail = null;
-        string? activeOperatingRole = null;
-        if (httpContextAccessor?.HttpContext != null)
-        {
-            callerEmail = httpContextAccessor.HttpContext.User.FindFirstValue(System.Security.Claims.ClaimTypes.Email)
-                ?? httpContextAccessor.HttpContext.User.FindFirstValue("email")
-                ?? httpContextAccessor.HttpContext.User.FindFirstValue("primary_email_address");
-
-            if (string.IsNullOrWhiteSpace(callerEmail) &&
-                httpContextAccessor.HttpContext.Request.Headers.TryGetValue("X-User-Email", out var emailHeader))
-            {
-                callerEmail = emailHeader.FirstOrDefault();
-            }
-
-            if (httpContextAccessor.HttpContext.Request.Headers.TryGetValue("X-Operating-Role", out var opRoleHeader))
-            {
-                activeOperatingRole = opRoleHeader.FirstOrDefault();
-            }
-        }
+        // Resolve caller email from signed token claims only; client-supplied identity headers are never trusted.
+        var callerEmail = httpContextAccessor?.HttpContext?.User.FindFirstValue(ClaimTypes.Email)
+            ?? httpContextAccessor?.HttpContext?.User.FindFirstValue("email")
+            ?? httpContextAccessor?.HttpContext?.User.FindFirstValue("primary_email_address");
         var normalizedCallerEmail = callerEmail?.Trim().ToLowerInvariant();
 
         // 1. Resolve Platform Scope Roles (if any active platform role assignment exists)
@@ -169,16 +155,7 @@ public class UserAuthorizationService(
             }
 
             // Operating Role Authority (System Administrator / Tenant Administrator or platform admin operating in tenant)
-            var configuredEmailsRaw = configuration?["PlatformAdmin:Emails"] 
-                ?? Environment.GetEnvironmentVariable("PLATFORM_ADMIN_EMAILS");
-
-            var isConfiguredPlatformAdmin = !string.IsNullOrEmpty(normalizedCallerEmail) &&
-                ((!string.IsNullOrWhiteSpace(configuredEmailsRaw) &&
-                  configuredEmailsRaw
-                      .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                      .Select(e => e.ToLowerInvariant())
-                      .Contains(normalizedCallerEmail)) ||
-                 normalizedCallerEmail == "jeanmaureal@gmail.com" || normalizedCallerEmail == "superadmin@erpez.dev");
+            var isConfiguredPlatformAdmin = PlatformAdminEmailPolicy.IsConfiguredPlatformAdmin(httpContextAccessor?.HttpContext?.User, configuration);
 
             var isBoundedRole = !string.IsNullOrWhiteSpace(activeOperatingRole) &&
                                 !string.Equals(activeOperatingRole, "Platform Administrator", StringComparison.OrdinalIgnoreCase) &&
@@ -225,13 +202,39 @@ public class UserAuthorizationService(
         }
 
         var tenantKey = tenantId?.ToString() ?? "platform";
-        var cacheKey = $"{cacheKeyPrefix}{tenantKey}:{externalIdentityId}";
-        memoryCache.Remove(cacheKey);
+        RemoveTrackedKeys(tenantKey, externalIdentityId);
 
         // Also invalidate platform cache if tenant-scoped
         if (tenantId.HasValue)
         {
-            memoryCache.Remove($"{cacheKeyPrefix}platform:{externalIdentityId}");
+            RemoveTrackedKeys("platform", externalIdentityId);
         }
     }
+
+    private string BuildCacheKey(string tenantKey, string externalIdentityId, string? activeOperatingRole)
+    {
+        var roleKey = string.IsNullOrWhiteSpace(activeOperatingRole)
+            ? "none"
+            : activeOperatingRole.Trim().ToLowerInvariant();
+        var cacheKey = $"{cacheKeyPrefix}{tenantKey}:{externalIdentityId}:{roleKey}";
+
+        trackedCacheKeys.GetOrAdd(BuildIdentityKey(tenantKey, externalIdentityId), _ => new ConcurrentDictionary<string, byte>())
+            .TryAdd(cacheKey, 0);
+
+        return cacheKey;
+    }
+
+    private void RemoveTrackedKeys(string tenantKey, string externalIdentityId)
+    {
+        if (trackedCacheKeys.TryRemove(BuildIdentityKey(tenantKey, externalIdentityId), out var keys))
+        {
+            foreach (var key in keys.Keys)
+            {
+                memoryCache.Remove(key);
+            }
+        }
+    }
+
+    private static string BuildIdentityKey(string tenantKey, string externalIdentityId) =>
+        $"{tenantKey}:{externalIdentityId}";
 }

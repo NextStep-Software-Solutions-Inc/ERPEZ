@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using ERPEZ.Shared.Authorization;
 using ERPEZ.Shared.Interfaces;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -113,26 +114,7 @@ public sealed class CurrentUserService(
                 return true;
             }
 
-            var email = Email?.Trim().ToLowerInvariant();
-            if (!string.IsNullOrEmpty(email))
-            {
-                var configuredEmailsRaw = configuration?["PlatformAdmin:Emails"] 
-                    ?? Environment.GetEnvironmentVariable("PLATFORM_ADMIN_EMAILS");
-
-                if (!string.IsNullOrWhiteSpace(configuredEmailsRaw))
-                {
-                    var configuredPlatformEmails = configuredEmailsRaw
-                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                        .Select(e => e.ToLowerInvariant());
-
-                    if (configuredPlatformEmails.Contains(email))
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
+            return PlatformAdminEmailPolicy.IsConfiguredPlatformAdmin(user, configuration);
         }
     }
 

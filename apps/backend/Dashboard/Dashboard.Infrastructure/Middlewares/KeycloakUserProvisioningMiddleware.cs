@@ -3,6 +3,7 @@ using ERPEZ.Domain.Entities.AMS;
 using ERPEZ.Domain.Entities.Planning;
 using ERPEZ.Infrastructure.Persistence;
 using ERPEZ.Infrastructure.Persistence.Seeders;
+using ERPEZ.Shared.Authorization;
 using ERPEZ.Shared.Constants;
 using ERPEZ.Shared.Interfaces;
 using Microsoft.AspNetCore.Http;
@@ -38,14 +39,10 @@ public class KeycloakUserProvisioningMiddleware(RequestDelegate next)
                     var logger = context.RequestServices.GetService<ILogger<KeycloakUserProvisioningMiddleware>>();
                     var authService = context.RequestServices.GetService<IUserAuthorizationService>();
 
+                    // Identity is resolved from signed token claims only; client-supplied identity headers are never trusted.
                     var email = context.User.FindFirstValue(ClaimTypes.Email) 
                         ?? context.User.FindFirstValue("email")
                         ?? context.User.FindFirstValue("primary_email_address");
-
-                    if (string.IsNullOrWhiteSpace(email) && context.Request.Headers.TryGetValue("X-User-Email", out var emailH))
-                    {
-                        email = emailH.FirstOrDefault();
-                    }
 
                     var username = context.User.FindFirstValue("preferred_username") 
                         ?? context.User.FindFirstValue("username")
@@ -127,8 +124,8 @@ public class KeycloakUserProvisioningMiddleware(RequestDelegate next)
                         await ApprovalAndSignatorySeeder.SeedAsync(dbContext);
                     }
 
-                    var isPlatformAdminEmail = !string.IsNullOrEmpty(normalizedEmail) &&
-                        (normalizedEmail == "jeanmaureal@gmail.com" || normalizedEmail == "superadmin@erpez.dev");
+                    var config = context.RequestServices.GetService<IConfiguration>();
+                    var isPlatformAdminEmail = PlatformAdminEmailPolicy.IsConfiguredPlatformAdmin(context.User, config);
 
                     var hasAdminRoleClaim = isPlatformAdminEmail || roleClaims.Any(RoleConstants.IsAnyAdmin);
 
@@ -137,7 +134,6 @@ public class KeycloakUserProvisioningMiddleware(RequestDelegate next)
                     // If no explicit admin claim in token, verify against Control Plane TenantMembers table
                     if (!hasAdminRoleClaim)
                     {
-                        var config = context.RequestServices.GetService<IConfiguration>();
                         (isControlPlaneAdmin, controlPlaneCheckSucceeded) = await VerifyControlPlaneAdminStatusAsync(
                             config,
                             externalIdentityId,

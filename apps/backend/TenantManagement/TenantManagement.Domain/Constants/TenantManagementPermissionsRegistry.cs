@@ -84,10 +84,10 @@ public static class TenantPermissions
         licensesManage,
         modulesView,
         modulesManage,
-        // Cross-domain aliases for backward compatibility with shared Admin permissions
+        // Cross-domain aliases for backward compatibility with shared tenant Admin permissions
+        // WP-0.2: admin.tenants.manage is strictly excluded (Platform-only).
         ERPEZ.Shared.Constants.Permissions.Admin.rolesManage,
         ERPEZ.Shared.Constants.Permissions.Admin.membersManage,
-        ERPEZ.Shared.Constants.Permissions.Admin.tenantsManage,
         ERPEZ.Shared.Constants.Permissions.Admin.usersManage,
         ERPEZ.Shared.Constants.Permissions.Admin.orgStructureView,
         ERPEZ.Shared.Constants.Permissions.Admin.orgStructureManage,

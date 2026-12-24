@@ -33,6 +33,12 @@ public class UpdateBiddingMilestoneCommandHandler(IUnitOfWork unitOfWork)
             return ApiResponse<BiddingScheduleResponse>.Fail($"Milestone '{request.MilestoneId}' not found.");
         }
 
+        // Resource scoping: the milestone must belong to the schedule (BAC Resolution) named in the route.
+        if (targetMilestone.BACResolutionId != request.ScheduleId)
+        {
+            return ApiResponse<BiddingScheduleResponse>.Fail($"Milestone '{request.MilestoneId}' does not belong to schedule '{request.ScheduleId}'.");
+        }
+
         if ((targetMilestone.ScheduleStatus ?? "draft").Equals("confirmed", StringComparison.OrdinalIgnoreCase) ||
             (targetMilestone.ScheduleStatus ?? "draft").Equals("locked", StringComparison.OrdinalIgnoreCase))
         {

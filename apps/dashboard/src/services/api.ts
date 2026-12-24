@@ -82,13 +82,7 @@ api.interceptors.request.use(
         config.headers['X-Tenant-Name'] = tenantName
       }
 
-      const userEmail =
-        sessionStorage.getItem('erpez_user_email') ||
-        localStorage.getItem('erpez_user_email')
-      if (userEmail) {
-        config.headers['X-User-Email'] = userEmail
-      }
-
+      // X-User-Email is intentionally not sent: identity comes only from the signed Bearer token.
       const userName =
         sessionStorage.getItem('erpez_user_name') ||
         localStorage.getItem('erpez_user_name')

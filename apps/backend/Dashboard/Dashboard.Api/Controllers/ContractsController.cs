@@ -16,7 +16,9 @@ using ERPEZ.Application.Features.Procurement.Contracts.Queries.GetContractPdf;
 using ERPEZ.Application.Features.Procurement.Contracts.Queries.GetContracts;
 using ERPEZ.Application.Features.Procurement.Contracts.Queries.GetContractSummary;
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Shared.Authorization;
 using ERPEZ.Shared.Common;
+using ERPEZ.Shared.Constants;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -42,6 +44,7 @@ public class ContractsController(ISender mediator, ICurrentUserService? currentU
     /// Get paginated list of contracts with Sieve filtering, sorting, and status filter.
     /// </summary>
     [HttpGet]
+    [HasPermission(Permissions.Procurement.contractView)]
     [ProducesResponseType(typeof(PaginatedApiResponse<ContractListDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetContracts([FromQuery] GetContractsQuery query)
     {
@@ -53,6 +56,7 @@ public class ContractsController(ISender mediator, ICurrentUserService? currentU
     /// Get aggregate statistics and summary metrics for the contracts workspace.
     /// </summary>
     [HttpGet("summary")]
+    [HasPermission(Permissions.Procurement.contractView)]
     [ProducesResponseType(typeof(ApiResponse<ContractSummaryDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetSummary()
     {
@@ -64,6 +68,7 @@ public class ContractsController(ISender mediator, ICurrentUserService? currentU
     /// Get approved Notice of Awards eligible for new contract creation (not linked to an active contract).
     /// </summary>
     [HttpGet("available-noas")]
+    [HasPermission(Permissions.Procurement.contractView)]
     [ProducesResponseType(typeof(ApiResponse<List<AvailableNoaForContractDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAvailableNoas()
     {
@@ -75,6 +80,7 @@ public class ContractsController(ISender mediator, ICurrentUserService? currentU
     /// Get single contract detail by ID including linked NOA, items, and audit metadata.
     /// </summary>
     [HttpGet("{id:guid}")]
+    [HasPermission(Permissions.Procurement.contractView)]
     [ProducesResponseType(typeof(ApiResponse<ContractDetailDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id)
@@ -87,6 +93,7 @@ public class ContractsController(ISender mediator, ICurrentUserService? currentU
     /// Create a new Contract in Draft status linked to an approved Notice of Award.
     /// </summary>
     [HttpPost]
+    [HasPermission(Permissions.Procurement.contractManage)]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Create([FromBody] CreateContractCommand command)
@@ -101,6 +108,7 @@ public class ContractsController(ISender mediator, ICurrentUserService? currentU
     /// Update header details of a Draft or Returned Contract.
     /// </summary>
     [HttpPut("{id:guid}")]
+    [HasPermission(Permissions.Procurement.contractManage)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -114,6 +122,7 @@ public class ContractsController(ISender mediator, ICurrentUserService? currentU
     /// Submit a Draft or Returned Contract for internal review and approval.
     /// </summary>
     [HttpPost("{id:guid}/submit")]
+    [HasPermission(Permissions.Procurement.contractManage)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -127,6 +136,7 @@ public class ContractsController(ISender mediator, ICurrentUserService? currentU
     /// Approve a Contract under review (internal approving authority).
     /// </summary>
     [HttpPost("{id:guid}/approve")]
+    [HasPermission(Permissions.Procurement.contractApprove)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -141,6 +151,7 @@ public class ContractsController(ISender mediator, ICurrentUserService? currentU
     /// Return a Contract under review for revision with remarks.
     /// </summary>
     [HttpPost("{id:guid}/return")]
+    [HasPermission(Permissions.Procurement.contractApprove)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -154,6 +165,7 @@ public class ContractsController(ISender mediator, ICurrentUserService? currentU
     /// Cancel an active Contract (Draft, ForApproval, Returned, or Approved).
     /// </summary>
     [HttpPost("{id:guid}/cancel")]
+    [HasPermission(Permissions.Procurement.contractManage)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -167,6 +179,7 @@ public class ContractsController(ISender mediator, ICurrentUserService? currentU
     /// Delete a Contract in Draft or Returned status.
     /// </summary>
     [HttpDelete("{id:guid}")]
+    [HasPermission(Permissions.Procurement.contractManage)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -180,6 +193,7 @@ public class ContractsController(ISender mediator, ICurrentUserService? currentU
     /// Generate and persist official Contract Agreement PDF document
     /// </summary>
     [HttpPost("{id:guid}/generate-document")]
+    [HasPermission(Permissions.Procurement.contractManage)]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -199,6 +213,7 @@ public class ContractsController(ISender mediator, ICurrentUserService? currentU
     /// Stream official server-rendered Contract Agreement PDF directly (inline preview / download)
     /// </summary>
     [HttpGet("{id:guid}/pdf")]
+    [HasPermission(Permissions.Procurement.contractView)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetPdf(Guid id)

@@ -12,7 +12,9 @@ using ERPEZ.Application.Features.Procurement.DirectAcquisitions.Queries.GetDirec
 using ERPEZ.Application.Features.Procurement.DirectAcquisitions.Queries.GetDirectAcquisitions;
 using ERPEZ.Application.Features.Procurement.DirectAcquisitions.Queries.GetDirectAcquisitionSummary;
 using ERPEZ.Application.Features.Procurement.DirectAcquisitions.Queries.GetApprovedDaResolutionsAvailableForPO;
+using ERPEZ.Shared.Authorization;
 using ERPEZ.Shared.Common;
+using ERPEZ.Shared.Constants;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -21,12 +23,14 @@ namespace ERPEZ.Api.Controllers;
 
 [Route("direct-acquisitions")]
 [ApiController]
+[Authorize]
 public class DirectAcquisitionController(ISender mediator) : ControllerBase
 {
     /// <summary>
     /// Get summary count of Direct Acquisitions grouped by status.
     /// </summary>
     [HttpGet("summary")]
+    [HasPermission(Permissions.Procurement.directAcquisitionView)]
     [ProducesResponseType(typeof(ApiResponse<DirectAcquisitionSummaryResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetSummary(CancellationToken cancellationToken)
     {
@@ -38,7 +42,7 @@ public class DirectAcquisitionController(ISender mediator) : ControllerBase
     /// Get paginated list of Direct Acquisitions with filtering and sorting.
     /// </summary>
     [HttpGet]
-    [ProducesResponseType(typeof(PaginatedApiResponse<DirectAcquisitionResponse>), StatusCodes.Status200OK)]
+    [HasPermission(Permissions.Procurement.directAcquisitionView)]    [ProducesResponseType(typeof(PaginatedApiResponse<DirectAcquisitionResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetDirectAcquisitions([FromQuery] GetDirectAcquisitionsQuery query, CancellationToken cancellationToken)
     {
         var result = await mediator.Send(query, cancellationToken);
@@ -49,6 +53,7 @@ public class DirectAcquisitionController(ISender mediator) : ControllerBase
     /// Get approved Direct Acquisitions that are available for Purchase Order creation (not linked to an active PO)
     /// </summary>
     [HttpGet("available-for-po")]
+    [HasPermission(Permissions.Procurement.poManage)]
     [ProducesResponseType(typeof(ApiResponse<List<AvailableDaResolutionDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAvailableDirectAcquisitionsForPO(CancellationToken cancellationToken)
     {
@@ -60,6 +65,7 @@ public class DirectAcquisitionController(ISender mediator) : ControllerBase
     /// Get Direct Acquisition by ID with linked CPR, derived CPR items, recorded purchase entry, and proof documents.
     /// </summary>
     [HttpGet("{id}")]
+    [HasPermission(Permissions.Procurement.directAcquisitionView)]
     [ProducesResponseType(typeof(ApiResponse<DirectAcquisitionResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetDirectAcquisitionById(Guid id, CancellationToken cancellationToken)
@@ -72,7 +78,7 @@ public class DirectAcquisitionController(ISender mediator) : ControllerBase
     /// Create a new Direct Acquisition draft linked to a Consolidated PR.
     /// </summary>
     [HttpPost]
-    [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status201Created)]
+    [HasPermission(Permissions.Procurement.directAcquisitionManage)]    [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> CreateDirectAcquisition([FromBody] CreateDirectAcquisitionRequest request, CancellationToken cancellationToken)
     {
@@ -86,6 +92,7 @@ public class DirectAcquisitionController(ISender mediator) : ControllerBase
     /// Record direct purchase details, vendor/reimbursement info, and proof documents.
     /// </summary>
     [HttpPost("{id}/purchase-entry")]
+    [HasPermission(Permissions.Procurement.directAcquisitionManage)]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> RecordPurchaseEntry(Guid id, [FromBody] RecordDirectPurchaseRequest request, CancellationToken cancellationToken)
@@ -103,6 +110,7 @@ public class DirectAcquisitionController(ISender mediator) : ControllerBase
     /// Approve Direct Acquisition and attach physically signed approval document.
     /// </summary>
     [HttpPost("{id}/approve")]
+    [HasPermission(Permissions.Procurement.directAcquisitionApprove)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Approve(Guid id, [FromBody] ApproveDirectAcquisitionRequest request, CancellationToken cancellationToken)
@@ -120,6 +128,7 @@ public class DirectAcquisitionController(ISender mediator) : ControllerBase
     /// Return Direct Acquisition for correction with remarks.
     /// </summary>
     [HttpPost("{id}/return")]
+    [HasPermission(Permissions.Procurement.directAcquisitionApprove)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Return(Guid id, [FromBody] ReturnDirectAcquisitionRequest request, CancellationToken cancellationToken)
@@ -137,6 +146,7 @@ public class DirectAcquisitionController(ISender mediator) : ControllerBase
     /// Update Direct Acquisition status (e.g. mark for disbursement).
     /// </summary>
     [HttpPatch("{id}/status")]
+    [HasPermission(Permissions.Procurement.directAcquisitionManage)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ChangeStatus(Guid id, [FromBody] ChangeDirectAcquisitionStatusRequest request, CancellationToken cancellationToken)
@@ -154,6 +164,7 @@ public class DirectAcquisitionController(ISender mediator) : ControllerBase
     /// Delete / Soft-delete a Direct Acquisition record.
     /// </summary>
     [HttpDelete("{id}")]
+    [HasPermission(Permissions.Procurement.directAcquisitionManage)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)

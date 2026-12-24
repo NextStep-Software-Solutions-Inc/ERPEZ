@@ -10,6 +10,7 @@ using ERPEZ.Application.Features.Planning.Document.Commands.GenerateConsolidated
 using ERPEZ.Application.Features.Planning.Document.Commands.GenerateMarketScoping;
 using ERPEZ.Application.Features.Planning.Document.Commands.GenerateWFP;
 using ERPEZ.Application.Features.Procurement.RequestForQuotation.Commands.GenerateRFQDocument;
+using ERPEZ.Application.Common.Helpers;
 using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
@@ -228,6 +229,7 @@ public class DocumentController(IMediator mediator,
     }
 
     [HttpPost("purchase-request/{purchaseRequestId:guid}/generate")]
+    [HasPermission(Permissions.Procurement.prManage)]
     public async Task<ActionResult<ApiResponse<Guid>>> GeneratePurchaseRequest(
         Guid purchaseRequestId,
         [FromQuery] ExportFormat format = ExportFormat.Pdf,
@@ -245,6 +247,7 @@ public class DocumentController(IMediator mediator,
 
     [HttpPost("agency-procurement-request/{aprId:guid}/generate")]
     [HttpPost("apr/{aprId:guid}/generate")]
+    [HasPermission(Permissions.Procurement.prManage)]
     public async Task<ActionResult<ApiResponse<Guid>>> GenerateApr(
         Guid aprId,
         [FromQuery] ExportFormat format = ExportFormat.Pdf,
@@ -261,6 +264,7 @@ public class DocumentController(IMediator mediator,
     }
 
     [HttpPost("notice-of-award/{noaId:guid}/generate")]
+    [HasPermission(Permissions.Procurement.bacManage)]
     public async Task<ActionResult<ApiResponse<Guid>>> GenerateNoticeOfAward(
         Guid noaId,
         [FromQuery] ExportFormat format = ExportFormat.Pdf,
@@ -277,6 +281,7 @@ public class DocumentController(IMediator mediator,
     }
 
     [HttpPost("notice-to-proceed/{ntpId:guid}/generate")]
+    [HasPermission(Permissions.Procurement.poManage)]
     public async Task<ActionResult<ApiResponse<Guid>>> GenerateNoticeToProceed(
         Guid ntpId,
         [FromQuery] ExportFormat format = ExportFormat.Pdf,
@@ -364,11 +369,26 @@ public class DocumentController(IMediator mediator,
     [Authorize]
     public async Task<IActionResult> Download(
         Guid documentId,
+        [FromServices] IAuthorizationService authorizationService,
         CancellationToken cancellationToken = default)
     {
+        // Tenant isolation: the tenant-scoped query filter returns no row for another tenant's document.
         var document = await unitOfWork.GeneratedDocumentRepository
             .FindAsync(d => d.Id == documentId, cancellationToken)
             ?? throw new NotFoundException("Generated document not found.");
+
+        // Resource-level authorization: the caller must hold the permission that governs this document type.
+        var requiredPermission = GeneratedDocumentPermissions.GetRequiredPermission(document.DocumentType);
+        if (requiredPermission is null)
+        {
+            return Forbid();
+        }
+
+        var authorization = await authorizationService.AuthorizeAsync(User, requiredPermission);
+        if (!authorization.Succeeded)
+        {
+            return Forbid();
+        }
 
         var bytes = await storageService.GetAsync(document.StoragePath, cancellationToken);
 

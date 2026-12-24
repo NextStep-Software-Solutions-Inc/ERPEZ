@@ -20,8 +20,8 @@ public static class AmsRoleSeeder
         var defaultRoles = new Dictionary<string, (string Description, IReadOnlyList<string> Permissions)>
         {
             ["System Administrator"] = (
-                "Full operational administrator across all Dashboard modules and access control.",
-                Permissions.GetAllPermissions()
+                "Full operational administrator across tenant Dashboard modules and access control (excludes platform.* and statutory HoPE approvals).",
+                Permissions.GetTenantOperationalPermissions()
             ),
             ["Planning Officer"] = (
                 "Responsible for WFP, OPCR, KPI, and PPMP preparation and submission.",
@@ -91,6 +91,13 @@ public static class AmsRoleSeeder
                     Permissions.Procurement.bacManage,
                     Permissions.Procurement.aobManage,
                     Permissions.Procurement.poManage,
+                    Permissions.Procurement.awardView,
+                    Permissions.Procurement.contractView,
+                    Permissions.Procurement.contractManage,
+                    Permissions.Procurement.ntpView,
+                    Permissions.Procurement.ntpManage,
+                    Permissions.Procurement.directAcquisitionView,
+                    Permissions.Procurement.directAcquisitionManage,
                     Permissions.Procurement.procurementLibraryView,
                     Permissions.Procurement.procurementLibraryManage,
                     Permissions.Procurement.procurementThresholdsManage,
@@ -105,6 +112,9 @@ public static class AmsRoleSeeder
                 [
                     Permissions.Procurement.bacManage,
                     Permissions.Procurement.aobManage,
+                    Permissions.Procurement.awardView,
+                    Permissions.Procurement.contractView,
+                    Permissions.Procurement.ntpView,
                     Permissions.Procurement.biddingDocumentsView,
                     Permissions.Procurement.supplierView
                 ]
@@ -117,7 +127,15 @@ public static class AmsRoleSeeder
                     Permissions.Planning.wfpApprove,
                     Permissions.Planning.opcrApprove,
                     Permissions.Planning.marketScopingApprove,
-                    Permissions.Procurement.ppmpApprove
+                    Permissions.Procurement.ppmpApprove,
+                    Permissions.Procurement.awardView,
+                    Permissions.Procurement.awardApprove,
+                    Permissions.Procurement.contractView,
+                    Permissions.Procurement.contractApprove,
+                    Permissions.Procurement.ntpView,
+                    Permissions.Procurement.ntpIssue,
+                    Permissions.Procurement.directAcquisitionView,
+                    Permissions.Procurement.directAcquisitionApprove
                 ]
             ),
             ["Employee / Viewer"] = (
