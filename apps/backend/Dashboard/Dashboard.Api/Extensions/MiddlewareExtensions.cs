@@ -64,7 +64,10 @@ public static class MiddlewareExtensions
 
         // 9. Hangfire Dashboard endpoint & PSDBM automated recurring jobs
         app.UseHangfireDashboard();
-        app.UsePsdbmRecurringJobs();
+        if (app.Configuration.GetValue("Psdbm:EnableRecurringJobs", true))
+        {
+            app.UsePsdbmRecurringJobs();
+        }
 
         return app;
     }

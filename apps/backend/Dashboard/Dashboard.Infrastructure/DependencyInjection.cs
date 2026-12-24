@@ -241,7 +241,10 @@ public static class DependencyInjection
             .UsePostgreSqlStorage(c => c.UseNpgsqlConnection(connectionString))
             .UseFilter(new ERPEZ.Infrastructure.Services.HangfireTenantJobFilter()));
 
-        services.AddHangfireServer();
+        if (builder.Configuration.GetValue("Hangfire:EnableServer", true))
+        {
+            services.AddHangfireServer();
+        }
 
         // ── Migrations (dev only) ───────────────────────────────────────────────────
         if (env != null && env.IsDevelopment())
