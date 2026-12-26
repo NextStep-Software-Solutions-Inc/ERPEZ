@@ -9038,6 +9038,9 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.Property<Guid?>("BACResolutionId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("BiddingRoundId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -9137,6 +9140,11 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.HasIndex("ProcurementProjectId");
 
                     b.HasIndex("TenantId", "Id");
+
+                    b.HasIndex("BiddingRoundId", "TenantId", "ProcurementProjectId");
+
+                    b.HasIndex("TenantId", "ProcurementProjectId", "BiddingRoundId")
+                        .HasDatabaseName("IX_BiddingActivitySchedules_Tenant_Project_Round");
 
                     b.ToTable("BiddingActivitySchedules", "procurement");
                 });
@@ -9518,6 +9526,135 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.HasIndex("TenantId", "Id");
 
                     b.ToTable("BiddingPostQualifications", "procurement");
+                });
+
+            modelBuilder.Entity("ERPEZ.Domain.Entities.Procurement.BiddingRound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ActivatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ActivatedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("ClosedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ClosedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ClosureReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DeletedBy")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("ProcurementProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("RoundNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("SnapshotABC")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("SnapshotCapturedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SnapshotFundSourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SnapshotFundSourceName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("SnapshotProcurementModeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SnapshotProcurementModeName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("SnapshotProcurementScope")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("SnapshotSourceReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("SnapshotSourceType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("SnapshotSourceVersion")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "TenantId", "ProcurementProjectId")
+                        .HasName("AK_BiddingRounds_Id_TenantId_ProcurementProjectId");
+
+                    b.HasIndex("ProcurementProjectId", "TenantId");
+
+                    b.HasIndex("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "ProcurementProjectId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_BiddingRounds_Tenant_Project_SingleOpenRound")
+                        .HasFilter("\"IsDeleted\" = false AND \"Status\" IN ('Draft', 'Active')");
+
+                    b.HasIndex("TenantId", "ProcurementProjectId", "RoundNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UX_BiddingRounds_Tenant_Project_RoundNumber")
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.ToTable("BiddingRounds", "procurement", t =>
+                        {
+                            t.HasCheckConstraint("CK_BiddingRounds_RoundNumber_Positive", "\"RoundNumber\" >= 1");
+                        });
                 });
 
             modelBuilder.Entity("ERPEZ.Domain.Entities.Procurement.BiddingSubmission", b =>
@@ -11148,6 +11285,9 @@ namespace ERPEZ.Infrastructure.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "TenantId")
+                        .HasName("AK_ProcurementProjects_Id_TenantId");
 
                     b.HasIndex("APPItemId");
 
@@ -14874,7 +15014,15 @@ namespace ERPEZ.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("ERPEZ.Domain.Entities.Procurement.BiddingRound", "BiddingRound")
+                        .WithMany("BiddingActivitySchedules")
+                        .HasForeignKey("BiddingRoundId", "TenantId", "ProcurementProjectId")
+                        .HasPrincipalKey("Id", "TenantId", "ProcurementProjectId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("BACResolution");
+
+                    b.Navigation("BiddingRound");
 
                     b.Navigation("ProcurementActivityType");
 
@@ -14974,6 +15122,18 @@ namespace ERPEZ.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("BiddingEvaluatedBid");
+                });
+
+            modelBuilder.Entity("ERPEZ.Domain.Entities.Procurement.BiddingRound", b =>
+                {
+                    b.HasOne("ERPEZ.Domain.Entities.Procurement.ProcurementProject", "ProcurementProject")
+                        .WithMany("BiddingRounds")
+                        .HasForeignKey("ProcurementProjectId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ProcurementProject");
                 });
 
             modelBuilder.Entity("ERPEZ.Domain.Entities.Procurement.BiddingSubmission", b =>
@@ -16126,6 +16286,11 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.Navigation("AwardRecommendation");
                 });
 
+            modelBuilder.Entity("ERPEZ.Domain.Entities.Procurement.BiddingRound", b =>
+                {
+                    b.Navigation("BiddingActivitySchedules");
+                });
+
             modelBuilder.Entity("ERPEZ.Domain.Entities.Procurement.BiddingSubmission", b =>
                 {
                     b.Navigation("BidOpeningRecord");
@@ -16208,6 +16373,8 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.Navigation("BiddingActivitySchedules");
 
                     b.Navigation("BiddingDocument");
+
+                    b.Navigation("BiddingRounds");
 
                     b.Navigation("DirectAcquisitions");
 

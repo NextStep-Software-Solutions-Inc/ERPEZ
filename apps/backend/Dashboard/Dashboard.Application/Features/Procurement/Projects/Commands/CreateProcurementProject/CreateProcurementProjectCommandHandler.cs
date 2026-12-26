@@ -21,6 +21,12 @@ public class CreateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
         string projectTitle = request.Title?.Trim() ?? string.Empty;
         decimal projectABC = request.ABC ?? 0;
         Guid? procurementModeId = null;
+        string? snapshotModeName = null;
+        Guid? snapshotFundSourceId = null;
+        string? snapshotFundSourceName = null;
+        string? snapshotSourceReference = null;
+        string? snapshotSourceVersion = null;
+        string? snapshotProcurementScope = null;
         var appItems = new List<APPItem>();
 
         if (request.SourceType == ProcurementProjectSourceType.APPItem)
@@ -50,6 +56,11 @@ public class CreateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
                 if (app == null)
                 {
                     return ApiResponse<Guid>.Fail($"APP with ID '{appId}' was not found.");
+                }
+                if (app.Status != StatusEnum.Approved)
+                {
+                    return ApiResponse<Guid>.Fail(
+                        $"APP '{app.APPNumber}' must be Approved before creating a Procurement Project (current status: {app.Status}).");
                 }
                 apps.Add(app);
             }
@@ -95,7 +106,7 @@ public class CreateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
                 return ApiResponse<Guid>.Fail("An active Procurement Project already exists for one or more selected APP Items.");
             }
 
-            // Authoritative Hydration from DB
+            // Authoritative Hydration from DB (AD-12: prefer APPItem.ItemNameOverride before PPMPItem.Name)
             if (!string.IsNullOrWhiteSpace(request.Title))
             {
                 projectTitle = request.Title.Trim();
@@ -103,9 +114,11 @@ public class CreateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
             else if (appItems.Count == 1)
             {
                 var first = appItems[0];
-                projectTitle = (first.PPMPItem != null && !string.IsNullOrWhiteSpace(first.PPMPItem.Name))
-                    ? first.PPMPItem.Name
-                    : (!string.IsNullOrWhiteSpace(first.Remarks) ? first.Remarks : "APP Procurement Project");
+                projectTitle = !string.IsNullOrWhiteSpace(first.ItemNameOverride)
+                    ? first.ItemNameOverride.Trim()
+                    : (first.PPMPItem != null && !string.IsNullOrWhiteSpace(first.PPMPItem.Name))
+                        ? first.PPMPItem.Name
+                        : (!string.IsNullOrWhiteSpace(first.Remarks) ? first.Remarks : "APP Procurement Project");
             }
             else
             {
@@ -129,6 +142,15 @@ public class CreateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
 
             projectABC = inheritedAbc;
             procurementModeId = distinctModes[0];
+            var primaryAppItem = appItems[0];
+            snapshotModeName = primaryAppItem.ProcurementMode?.Name;
+            snapshotFundSourceId = primaryAppItem.FundSourceId != Guid.Empty ? primaryAppItem.FundSourceId : null;
+            snapshotFundSourceName = primaryAppItem.FundSource?.Name;
+            snapshotSourceReference = string.Join(", ", apps.Select(a => !string.IsNullOrWhiteSpace(a.APPNumber) ? a.APPNumber : a.Id.ToString()).Distinct());
+            snapshotSourceVersion = string.Join(", ", apps.Select(a => a.VersionNumber.HasValue ? $"v{a.VersionNumber.Value}" : (a.UpdatedAt ?? a.CreatedAt).ToString("O")).Distinct());
+            snapshotProcurementScope = !string.IsNullOrWhiteSpace(primaryAppItem.GeneralDescription)
+                ? primaryAppItem.GeneralDescription
+                : projectTitle;
         }
         else if (request.SourceType == ProcurementProjectSourceType.ConsolidatedPR)
         {
@@ -141,6 +163,11 @@ public class CreateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
             if (consolidatedPr == null)
             {
                 return ApiResponse<Guid>.Fail($"Consolidated PR with ID '{request.ConsolidatedPRId.Value}' was not found.");
+            }
+            if (consolidatedPr.Status != StatusEnum.Approved)
+            {
+                return ApiResponse<Guid>.Fail(
+                    $"Consolidated PR '{consolidatedPr.CPRNumber}' must be Approved before creating a Procurement Project (current status: {consolidatedPr.Status}).");
             }
 
             // Duplicate protection check for Consolidated PR
@@ -216,10 +243,28 @@ public class CreateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
             }
 
             projectABC = expectedCprAbc;
+            snapshotModeName = cprWithDetails?.ConsolidatedPRItems
+                .FirstOrDefault(ci => !ci.IsDeleted && ci.ProcurementMode != null)?.ProcurementMode?.Name;
+            var firstCprAppItem = cprWithDetails?.ConsolidatedPRItems
+                .Where(ci => !ci.IsDeleted)
+                .SelectMany(ci => ci.PRItem?.PPMPItem?.APPItems ?? Enumerable.Empty<APPItem>())
+                .FirstOrDefault(ai => !ai.IsDeleted);
+            snapshotFundSourceId = firstCprAppItem != null && firstCprAppItem.FundSourceId != Guid.Empty
+                ? firstCprAppItem.FundSourceId
+                : null;
+            snapshotFundSourceName = firstCprAppItem?.FundSource?.Name;
+            snapshotSourceReference = !string.IsNullOrWhiteSpace(consolidatedPr.CPRNumber)
+                ? consolidatedPr.CPRNumber
+                : consolidatedPr.Id.ToString();
+            snapshotSourceVersion = (consolidatedPr.UpdatedAt ?? consolidatedPr.CreatedAt).ToString("O");
+            snapshotProcurementScope = !string.IsNullOrWhiteSpace(consolidatedPr.Purpose)
+                ? consolidatedPr.Purpose
+                : (!string.IsNullOrWhiteSpace(consolidatedPr.Description) ? consolidatedPr.Description : projectTitle);
         }
 
         var project = new ProcurementProject
         {
+            Id = Guid.CreateVersion7(),
             SourceType = request.SourceType,
             APPItemId = request.SourceType == ProcurementProjectSourceType.APPItem ? appItems.FirstOrDefault()?.Id : null,
             ConsolidatedPRId = request.SourceType == ProcurementProjectSourceType.ConsolidatedPR ? request.ConsolidatedPRId : null,
@@ -303,6 +348,22 @@ public class CreateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
         }
 
         project.BACResolutions.Add(resolution);
+
+        // Phase A.1.1: Create BiddingRound 1 atomically with an immutable procurement context snapshot.
+        var round1 = BiddingRound.CreateRound1(
+            procurementProjectId: project.Id,
+            tenantId: project.TenantId,
+            snapshotAbc: project.ABC,
+            snapshotProcurementModeId: project.ProcurementModeId,
+            snapshotProcurementModeName: snapshotModeName,
+            snapshotFundSourceId: snapshotFundSourceId,
+            snapshotFundSourceName: snapshotFundSourceName,
+            snapshotProcurementScope: snapshotProcurementScope ?? project.Title,
+            snapshotSourceType: project.SourceType,
+            snapshotSourceReference: snapshotSourceReference,
+            snapshotSourceVersion: snapshotSourceVersion);
+
+        project.BiddingRounds.Add(round1);
 
         await unitOfWork.ProcurementProjectRepository.AddAsync(project, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);

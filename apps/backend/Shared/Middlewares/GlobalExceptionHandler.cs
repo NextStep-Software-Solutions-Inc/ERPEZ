@@ -64,6 +64,7 @@ public class GlobalExceptionHandler : IExceptionHandler
             TooManyRequestsException => ((int)HttpStatusCode.TooManyRequests, "Too many requests"),
             ServiceUnavailableException => ((int)HttpStatusCode.ServiceUnavailable, "Service unavailable"),
             ConflictException => ((int)HttpStatusCode.Conflict, "Conflict occurred"),
+            DbUpdateConcurrencyException => ((int)HttpStatusCode.Conflict, "The record was modified by another request. Please refresh and try again."),
             NotFoundException => ((int)HttpStatusCode.NotFound, "Resource not found"),
             DbUpdateException => ((int)HttpStatusCode.BadRequest, "Database operation failed"),
             _ => ((int)HttpStatusCode.InternalServerError, "An unexpected error occurred")
@@ -86,6 +87,12 @@ public class GlobalExceptionHandler : IExceptionHandler
             var errors = vex.Errors ?? new Dictionary<string, string[]> { { "General", [vex.Message] } };
 
             await httpContext.Response.WriteAsJsonAsync(ApiResponse<object>.Fail(errors, vex.Message), cancellationToken);
+            return true;
+        }
+
+        if (exception is DbUpdateConcurrencyException)
+        {
+            await httpContext.Response.WriteAsJsonAsync(ApiResponse<object>.Fail(title), cancellationToken);
             return true;
         }
 

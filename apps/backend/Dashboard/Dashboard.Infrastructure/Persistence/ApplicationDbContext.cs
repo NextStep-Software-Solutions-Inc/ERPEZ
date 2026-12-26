@@ -195,6 +195,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<ProcurementProjectApprovalEvent>? ProcurementProjectApprovalEvents { get; set; }
     public DbSet<ProcurementProjectAPPItem>? ProcurementProjectAPPItems { get; set; }
     public DbSet<BACResolution>? BACResolutions { get; set; }
+    public DbSet<BiddingRound>? BiddingRounds { get; set; }
     public DbSet<BACResolutionWhereasClauseItem>? BACResolutionWhereasClauseItems { get; set; }
     public DbSet<BACResolutionClauseLink>? BACResolutionClauseLinks { get; set; }
     public DbSet<BACMember>? BACMembers { get; set; }
@@ -2540,6 +2541,15 @@ public class ApplicationDbContext : DbContext
                 .HasForeignKey(s => s.ProcurementProjectId)
                 .OnDelete(DeleteBehavior.Cascade);
 
+            e.HasOne(s => s.BiddingRound)
+                .WithMany(r => r.BiddingActivitySchedules)
+                .HasForeignKey(s => new { s.BiddingRoundId, s.TenantId, s.ProcurementProjectId })
+                .HasPrincipalKey(r => new { r.Id, r.TenantId, r.ProcurementProjectId })
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasIndex(s => new { s.TenantId, s.ProcurementProjectId, s.BiddingRoundId })
+                .HasDatabaseName("IX_BiddingActivitySchedules_Tenant_Project_Round");
+
             e.HasOne(s => s.ProcurementActivityType)
                 .WithMany()
                 .HasForeignKey(s => s.ProcurementActivityTypeId)
@@ -3200,6 +3210,9 @@ public class ApplicationDbContext : DbContext
 
         modelBuilder.Entity<ProcurementProject>(e =>
         {
+            e.HasAlternateKey(p => new { p.Id, p.TenantId })
+                .HasName("AK_ProcurementProjects_Id_TenantId");
+
             e.HasIndex(p => new { p.TenantId, p.ConsolidatedPRId })
                 .IsUnique();
 
@@ -3740,6 +3753,7 @@ public class ApplicationDbContext : DbContext
         modelBuilder.ApplyConfiguration(new UserRoleAssignmentConfiguration());
         modelBuilder.ApplyConfiguration(new AmsLicenseSettingConfiguration());
         modelBuilder.ApplyConfiguration(new StoredFileMetadataConfiguration());
+        modelBuilder.ApplyConfiguration(new ERPEZ.Infrastructure.Persistence.Configurations.Procurement.BiddingRoundConfiguration());
 
         // Apply Global Query Filters to all TenantScopedEntity types
         ApplyTenantFilters(modelBuilder);

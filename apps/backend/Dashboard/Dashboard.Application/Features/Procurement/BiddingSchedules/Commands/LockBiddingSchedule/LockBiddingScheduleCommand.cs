@@ -51,6 +51,17 @@ public class LockBiddingScheduleCommandHandler(IUnitOfWork unitOfWork)
             unitOfWork.BiddingActivityScheduleRepository.Update(m);
         }
 
+        // Phase A.1.1: Ensure linked BiddingRound is Active once its schedule is locked.
+        if (first.BiddingRoundId.HasValue && unitOfWork.BiddingRoundRepository != null)
+        {
+            var round = await unitOfWork.BiddingRoundRepository.GetByIdAsync(first.BiddingRoundId.Value, cancellationToken);
+            if (round != null && round.Status == ERPEZ.Domain.Enums.BiddingRoundStatus.Draft)
+            {
+                round.TransitionTo(ERPEZ.Domain.Enums.BiddingRoundStatus.Active, request.LockedBy);
+                unitOfWork.BiddingRoundRepository.Update(round);
+            }
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var bacResolution = await unitOfWork.BACResolutionRepository.GetByIdAsync(bacResolutionId, cancellationToken);

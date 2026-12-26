@@ -56,6 +56,7 @@ public class ProcurementProject : TenantScopedEntity
     public virtual APPItem? APPItem { get; set; }
     public virtual List<ProcurementProjectAPPItem> APPItemLinks { get; set; } = [];
     public virtual List<BACResolution> BACResolutions { get; set; } = [];
+    public virtual List<BiddingRound> BiddingRounds { get; set; } = [];
     public virtual List<BiddingActivitySchedule> BiddingActivitySchedules { get; set; } = [];
     public virtual List<DirectContracting> DirectContractings { get; set; } = [];
     public virtual List<DirectAcquisition> DirectAcquisitions { get; set; } = [];

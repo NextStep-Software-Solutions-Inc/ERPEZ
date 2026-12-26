@@ -44,7 +44,7 @@ public class CreateProcurementProjectCommandHandlerTests
 
         mockAppRepo
             .Setup(r => r.GetByIdAsync(appId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new APP { Id = appId, APPNumber = "APP-2026-001" });
+            .ReturnsAsync(new APP { Id = appId, APPNumber = "APP-2026-001", Status = StatusEnum.Approved });
 
         mockAppItemRepo
             .Setup(r => r.GetWithDetailsAsync(appItemId, It.IsAny<CancellationToken>()))
@@ -90,10 +90,10 @@ public class CreateProcurementProjectCommandHandlerTests
 
         mockAppRepo
             .Setup(r => r.GetByIdAsync(app1Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new APP { Id = app1Id, APPNumber = "APP-2026-001" });
+            .ReturnsAsync(new APP { Id = app1Id, APPNumber = "APP-2026-001", Status = StatusEnum.Approved });
         mockAppRepo
             .Setup(r => r.GetByIdAsync(app2Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new APP { Id = app2Id, APPNumber = "APP-2026-002" });
+            .ReturnsAsync(new APP { Id = app2Id, APPNumber = "APP-2026-002", Status = StatusEnum.Approved });
 
         mockAppItemRepo
             .Setup(r => r.GetWithDetailsAsync(item1Id, It.IsAny<CancellationToken>()))
@@ -142,7 +142,7 @@ public class CreateProcurementProjectCommandHandlerTests
 
         mockAppRepo
             .Setup(r => r.GetByIdAsync(app1Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new APP { Id = app1Id, APPNumber = "APP-2026-001" });
+            .ReturnsAsync(new APP { Id = app1Id, APPNumber = "APP-2026-001", Status = StatusEnum.Approved });
 
         mockAppItemRepo
             .Setup(r => r.GetWithDetailsAsync(item1Id, It.IsAny<CancellationToken>()))
@@ -178,7 +178,7 @@ public class CreateProcurementProjectCommandHandlerTests
 
         mockAppRepo
             .Setup(r => r.GetByIdAsync(appId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new APP { Id = appId, APPNumber = "APP-2026-001" });
+            .ReturnsAsync(new APP { Id = appId, APPNumber = "APP-2026-001", Status = StatusEnum.Approved });
 
         mockAppItemRepo
             .Setup(r => r.GetWithDetailsAsync(appItemId, It.IsAny<CancellationToken>()))
@@ -221,7 +221,7 @@ public class CreateProcurementProjectCommandHandlerTests
 
         mockAppRepo
             .Setup(r => r.GetByIdAsync(appId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new APP { Id = appId, APPNumber = "APP-2026-001" });
+            .ReturnsAsync(new APP { Id = appId, APPNumber = "APP-2026-001", Status = StatusEnum.Approved });
 
         mockAppItemRepo
             .Setup(r => r.GetWithDetailsAsync(appItemId, It.IsAny<CancellationToken>()))
@@ -281,7 +281,8 @@ public class CreateProcurementProjectCommandHandlerTests
             Id = cprId,
             CPRNumber = "CPR-2026-001",
             Description = "Default Consolidated PR Description",
-            TotalAmount = 500000m
+            TotalAmount = 500000m,
+            Status = StatusEnum.Approved
         };
 
         mockCprRepo
@@ -327,7 +328,8 @@ public class CreateProcurementProjectCommandHandlerTests
             Id = cprId,
             CPRNumber = "CPR-2026-001",
             Description = "Default Consolidated PR Description",
-            TotalAmount = 500000m
+            TotalAmount = 500000m,
+            Status = StatusEnum.Approved
         };
 
         mockCprRepo
@@ -379,7 +381,7 @@ public class CreateProcurementProjectCommandHandlerTests
 
         mockAppRepo
             .Setup(r => r.GetByIdAsync(appId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new APP { Id = appId, APPNumber = "APP-2026-001" });
+            .ReturnsAsync(new APP { Id = appId, APPNumber = "APP-2026-001", Status = StatusEnum.Approved });
 
         mockAppItemRepo
             .Setup(r => r.GetWithDetailsAsync(appItemId, It.IsAny<CancellationToken>()))
@@ -425,7 +427,7 @@ public class CreateProcurementProjectCommandHandlerTests
 
         mockAppRepo
             .Setup(r => r.GetByIdAsync(appId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new APP { Id = appId, APPNumber = "APP-2026-001" });
+            .ReturnsAsync(new APP { Id = appId, APPNumber = "APP-2026-001", Status = StatusEnum.Approved });
 
         mockAppItemRepo
             .Setup(r => r.GetWithDetailsAsync(item1Id, It.IsAny<CancellationToken>()))
@@ -474,7 +476,7 @@ public class CreateProcurementProjectCommandHandlerTests
 
         mockAppRepo
             .Setup(r => r.GetByIdAsync(appId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new APP { Id = appId, APPNumber = "APP-2026-001" });
+            .ReturnsAsync(new APP { Id = appId, APPNumber = "APP-2026-001", Status = StatusEnum.Approved });
 
         mockAppItemRepo
             .Setup(r => r.GetWithDetailsAsync(item1Id, It.IsAny<CancellationToken>()))
@@ -516,7 +518,7 @@ public class CreateProcurementProjectCommandHandlerTests
 
         mockAppRepo
             .Setup(r => r.GetByIdAsync(appId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new APP { Id = appId, APPNumber = "APP-2026-001" });
+            .ReturnsAsync(new APP { Id = appId, APPNumber = "APP-2026-001", Status = StatusEnum.Approved });
 
         mockAppItemRepo
             .Setup(r => r.GetWithDetailsAsync(item1Id, It.IsAny<CancellationToken>()))

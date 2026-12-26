@@ -259,6 +259,7 @@ public class GetConsolidatedPRByIdQueryHandlerTests
             Id = cprId,
             CPRNumber = "CPR-2026-004",
             TotalAmount = 50000m,
+            Status = StatusEnum.Approved,
             ConsolidatedPRItems = [cprItem]
         };
 

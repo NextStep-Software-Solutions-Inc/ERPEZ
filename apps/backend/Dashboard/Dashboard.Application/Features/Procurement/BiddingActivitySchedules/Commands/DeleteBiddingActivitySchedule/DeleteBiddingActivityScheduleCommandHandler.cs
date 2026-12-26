@@ -17,6 +17,13 @@ public class DeleteBiddingActivityScheduleCommandHandler(IUnitOfWork unitOfWork)
             return ApiResponse<Unit>.Fail("Bidding activity schedule not found for this project.");
         }
 
+        // Phase A.1.1: Protect schedules referenced by a BidOpeningRecord from deletion.
+        if (await unitOfWork.BiddingActivityScheduleRepository.IsReferencedByBidOpeningAsync([schedule.Id], cancellationToken))
+        {
+            return ApiResponse<Unit>.Fail(
+                "Cannot delete this bidding activity schedule because it is already referenced by a Bid Opening record.");
+        }
+
         unitOfWork.BiddingActivityScheduleRepository.Remove(schedule);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

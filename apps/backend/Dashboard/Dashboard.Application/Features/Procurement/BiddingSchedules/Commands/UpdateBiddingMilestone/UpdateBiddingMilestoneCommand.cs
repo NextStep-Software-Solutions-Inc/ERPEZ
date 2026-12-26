@@ -72,6 +72,14 @@ public class UpdateBiddingMilestoneCommandHandler(IUnitOfWork unitOfWork)
             return ApiResponse<BiddingScheduleResponse>.Fail("Milestone not found in resolution timeline.");
         }
 
+        // Phase A.1.1: Protect schedules already referenced by a BidOpeningRecord from date overrides or cascade shifts.
+        var affectedScheduleIds = allMilestones.Skip(targetIndex).Select(m => m.Id);
+        if (await unitOfWork.BiddingActivityScheduleRepository.IsReferencedByBidOpeningAsync(affectedScheduleIds, cancellationToken))
+        {
+            return ApiResponse<BiddingScheduleResponse>.Fail(
+                "Cannot modify this milestone because it or a downstream milestone is already referenced by a Bid Opening record.");
+        }
+
         // Store original date before override if not already stored
         if (!targetMilestone.OriginalStartDate.HasValue)
         {

@@ -50,6 +50,17 @@ public class ConfirmBiddingScheduleCommandHandler(IUnitOfWork unitOfWork)
             unitOfWork.BiddingActivityScheduleRepository.Update(m);
         }
 
+        // Phase A.1.1: Transition linked BiddingRound from Draft -> Active upon schedule confirmation.
+        if (first.BiddingRoundId.HasValue && unitOfWork.BiddingRoundRepository != null)
+        {
+            var round = await unitOfWork.BiddingRoundRepository.GetByIdAsync(first.BiddingRoundId.Value, cancellationToken);
+            if (round != null && round.Status == ERPEZ.Domain.Enums.BiddingRoundStatus.Draft)
+            {
+                round.TransitionTo(ERPEZ.Domain.Enums.BiddingRoundStatus.Active, request.ConfirmedBy);
+                unitOfWork.BiddingRoundRepository.Update(round);
+            }
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var bacResolution = await unitOfWork.BACResolutionRepository.GetByIdAsync(bacResolutionId, cancellationToken);

@@ -32,6 +32,16 @@ public class UpdateBiddingActivityScheduleCommandHandler(IUnitOfWork unitOfWork)
             return ApiResponse<Unit>.Fail("Bidding activity schedule not found for this project.");
         }
 
+        // Phase A.1.1: Protect schedules referenced by a BidOpeningRecord from modification or cascade shifting.
+        var preSortedSchedules = projectSchedules.OrderBy(s => s.StartDate).ToList();
+        var preCurrentIndex = preSortedSchedules.IndexOf(currentSchedule);
+        var affectedIds = preSortedSchedules.Skip(Math.Max(0, preCurrentIndex)).Select(s => s.Id);
+        if (await unitOfWork.BiddingActivityScheduleRepository.IsReferencedByBidOpeningAsync(affectedIds, cancellationToken))
+        {
+            return ApiResponse<Unit>.Fail(
+                "Cannot modify this bidding activity schedule because it or a downstream schedule is already referenced by a Bid Opening record.");
+        }
+
         // Update current schedule
         currentSchedule.ProcurementActivityTypeId = request.ScheduleRequest.ProcurementActivityTypeId;
         if (request.ScheduleRequest.StartDate.HasValue)

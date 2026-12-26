@@ -13,6 +13,10 @@ public class BiddingActivitySchedule : TenantScopedEntity
     [Sieve(CanFilter = true, CanSort = true)]
     public Guid ProcurementProjectId { get; set; }
 
+    /// <summary>Phase A.1: Round-specific association linking this schedule milestone to a BiddingRound.</summary>
+    [Sieve(CanFilter = true, CanSort = true)]
+    public Guid? BiddingRoundId { get; set; }
+
     [Sieve(CanFilter = true, CanSort = true)]
     public Guid ProcurementActivityTypeId { get; set; }
 
@@ -74,6 +78,7 @@ public class BiddingActivitySchedule : TenantScopedEntity
 
     // Navigation properties
     public virtual ProcurementProject ProcurementProject { get; set; } = null!;
+    public virtual BiddingRound? BiddingRound { get; set; }
     public virtual ProcurementActivityType ProcurementActivityType { get; set; } = null!;
     public virtual BACResolution? BACResolution { get; set; }
 }

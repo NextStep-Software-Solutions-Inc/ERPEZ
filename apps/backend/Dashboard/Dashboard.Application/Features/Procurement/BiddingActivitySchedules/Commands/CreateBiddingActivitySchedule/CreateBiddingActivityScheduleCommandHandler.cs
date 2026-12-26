@@ -24,19 +24,31 @@ public class CreateBiddingActivityScheduleCommandHandler(IUnitOfWork unitOfWork)
             return ApiResponse<Guid>.Fail("Procurement activity type not found.");
         }
 
-        var schedule = new BiddingActivitySchedule
-        {
-            ProcurementProjectId = request.ProjectId,
-            ProcurementActivityTypeId = request.ScheduleRequest.ProcurementActivityTypeId,
-            StartDate = request.ScheduleRequest.StartDate,
-            EndDate = request.ScheduleRequest.EndDate,
-            Venue = request.ScheduleRequest.Venue,
-            Status = request.ScheduleRequest.Status,
-            Remarks = request.ScheduleRequest.Remarks
-        };
+        BiddingActivitySchedule schedule = null!;
 
-        await unitOfWork.BiddingActivityScheduleRepository.AddAsync(schedule, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            BiddingRound? round1 = null;
+            if (unitOfWork.BiddingRoundRepository != null)
+            {
+                round1 = await unitOfWork.BiddingRoundRepository.EnsureRound1Async(project, cancellationToken);
+            }
+
+            schedule = new BiddingActivitySchedule
+            {
+                ProcurementProjectId = request.ProjectId,
+                BiddingRoundId = round1?.Id,
+                ProcurementActivityTypeId = request.ScheduleRequest.ProcurementActivityTypeId,
+                StartDate = request.ScheduleRequest.StartDate,
+                EndDate = request.ScheduleRequest.EndDate,
+                Venue = request.ScheduleRequest.Venue,
+                Status = request.ScheduleRequest.Status,
+                Remarks = request.ScheduleRequest.Remarks
+            };
+
+            await unitOfWork.BiddingActivityScheduleRepository.AddAsync(schedule, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
 
         return ApiResponse<Guid>.Success(schedule.Id, "Bidding activity schedule created successfully.");
     }

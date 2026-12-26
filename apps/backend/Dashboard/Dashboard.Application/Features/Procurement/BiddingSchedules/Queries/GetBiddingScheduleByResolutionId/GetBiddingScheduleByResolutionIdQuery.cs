@@ -97,6 +97,8 @@ public class GetBiddingScheduleByResolutionIdQueryHandler(IUnitOfWork unitOfWork
             Id = bacResolution.Id.ToString(),
             BacResolutionId = bacResolution.Id.ToString(),
             BacResolutionNumber = bacResolution.ResolutionNumber,
+            BiddingRoundId = first.BiddingRoundId,
+            RoundNumber = first.BiddingRound?.RoundNumber ?? (first.BiddingRoundId.HasValue ? 1 : null),
             ProcurementCategory = first.ProcurementCategory ?? "goods",
             IbPostingDate = first.IbPostingDate?.ToString("yyyy-MM-dd") ?? first.StartDate.ToString("yyyy-MM-dd"),
             Status = (first.ScheduleStatus ?? "draft").ToLowerInvariant(),

@@ -33,6 +33,8 @@ public class BiddingScheduleResponse
     public string Id { get; set; } = string.Empty;
     public string BacResolutionId { get; set; } = string.Empty;
     public string BacResolutionNumber { get; set; } = string.Empty;
+    public Guid? BiddingRoundId { get; set; }
+    public int? RoundNumber { get; set; }
     public string ProcurementCategory { get; set; } = "goods";
     public string IbPostingDate { get; set; } = string.Empty; // YYYY-MM-DD
     public string Status { get; set; } = "draft"; // draft | confirmed | locked

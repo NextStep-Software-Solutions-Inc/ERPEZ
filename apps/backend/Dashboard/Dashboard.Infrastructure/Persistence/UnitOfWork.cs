@@ -134,6 +134,7 @@ public sealed class UnitOfWork : IUnitOfWork, IDisposable
     private readonly IProcurementProjectRepository procurementProjectRepository;
     private readonly IRepository<ERPEZ.Domain.Entities.Procurement.ProcurementProjectApprovalEvent> procurementProjectApprovalEventRepository;
     private readonly IBACResolutionRepository bacResolutionRepository;
+    private readonly IBiddingRoundRepository biddingRoundRepository;
     private readonly IRepository<ERPEZ.Domain.Entities.Procurement.BACMember> bacMemberRepository;
     private readonly IBiddingActivityScheduleRepository biddingActivityScheduleRepository;
     private readonly IRepository<ERPEZ.Domain.Entities.Procurement.PublicHoliday> publicHolidayRepository;
@@ -302,6 +303,7 @@ public sealed class UnitOfWork : IUnitOfWork, IDisposable
         procurementProjectRepository = new ProcurementProjectRepository(context, sieveProcessor);
         procurementProjectApprovalEventRepository = new Repository<ERPEZ.Domain.Entities.Procurement.ProcurementProjectApprovalEvent>(context, sieveProcessor);
         bacResolutionRepository = new BACResolutionRepository(context, sieveProcessor);
+        biddingRoundRepository = new BiddingRoundRepository(context, sieveProcessor);
         bacMemberRepository = new Repository<ERPEZ.Domain.Entities.Procurement.BACMember>(context, sieveProcessor);
         biddingActivityScheduleRepository = new BiddingActivityScheduleRepository(context, sieveProcessor);
         publicHolidayRepository = new Repository<ERPEZ.Domain.Entities.Procurement.PublicHoliday>(context, sieveProcessor);
@@ -464,6 +466,7 @@ public sealed class UnitOfWork : IUnitOfWork, IDisposable
     public IProcurementProjectRepository ProcurementProjectRepository => procurementProjectRepository;
     public IRepository<ERPEZ.Domain.Entities.Procurement.ProcurementProjectApprovalEvent> ProcurementProjectApprovalEventRepository => procurementProjectApprovalEventRepository;
     public IBACResolutionRepository BACResolutionRepository => bacResolutionRepository;
+    public IBiddingRoundRepository BiddingRoundRepository => biddingRoundRepository;
     public IRepository<ERPEZ.Domain.Entities.Procurement.BACMember> BACMemberRepository => bacMemberRepository;
     public IBiddingActivityScheduleRepository BiddingActivityScheduleRepository => biddingActivityScheduleRepository;
     public IRepository<ERPEZ.Domain.Entities.Procurement.PublicHoliday> PublicHolidayRepository => publicHolidayRepository;

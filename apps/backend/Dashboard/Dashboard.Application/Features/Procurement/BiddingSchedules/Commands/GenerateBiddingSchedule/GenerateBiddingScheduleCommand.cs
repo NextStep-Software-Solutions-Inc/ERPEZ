@@ -71,34 +71,50 @@ public class GenerateBiddingScheduleCommandHandler(IUnitOfWork unitOfWork)
 
         var newMilestones = new List<BiddingActivitySchedule>();
 
-        foreach (var (actType, computedDate) in computed)
+        // Phase A.1.1: Hold parent ProcurementProject FOR UPDATE lock inside an explicit DB transaction
+        // across EnsureRound1Async + milestone inserts + SaveChangesAsync to prevent duplicate Round 1 creation.
+        await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
-            var dateTime = DateTime.SpecifyKind(computedDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
-
-            var entity = new BiddingActivitySchedule
+            BiddingRound? round1 = null;
+            if (unitOfWork.BiddingRoundRepository != null && unitOfWork.ProcurementProjectRepository != null)
             {
-                ProcurementProjectId = bacResolution.ProcurementProjectId,
-                ProcurementActivityTypeId = actType.Id,
-                BACResolutionId = bacResolution.Id,
-                StartDate = dateTime,
-                EndDate = dateTime,
-                Venue = "BAC Office",
-                Status = "Pending",
-                Remarks = actType.Name,
-                IbPostingDate = ibDate,
-                ProcurementCategory = category,
-                ScheduleStatus = "draft",
-                MilestoneOrder = actType.DisplayOrder,
-                MilestoneKey = actType.MilestoneKey ?? actType.Name,
-                CreatedBy = request.CreatedBy,
-                CreatedAt = DateTime.UtcNow
-            };
+                var project = await unitOfWork.ProcurementProjectRepository.GetByIdAsync(bacResolution.ProcurementProjectId, cancellationToken);
+                if (project != null)
+                {
+                    round1 = await unitOfWork.BiddingRoundRepository.EnsureRound1Async(project, cancellationToken);
+                }
+            }
 
-            await unitOfWork.BiddingActivityScheduleRepository.AddAsync(entity, cancellationToken);
-            newMilestones.Add(entity);
-        }
+            foreach (var (actType, computedDate) in computed)
+            {
+                var dateTime = DateTime.SpecifyKind(computedDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+                var entity = new BiddingActivitySchedule
+                {
+                    ProcurementProjectId = bacResolution.ProcurementProjectId,
+                    BiddingRoundId = round1?.Id,
+                    ProcurementActivityTypeId = actType.Id,
+                    BACResolutionId = bacResolution.Id,
+                    StartDate = dateTime,
+                    EndDate = dateTime,
+                    Venue = "BAC Office",
+                    Status = "Pending",
+                    Remarks = actType.Name,
+                    IbPostingDate = ibDate,
+                    ProcurementCategory = category,
+                    ScheduleStatus = "draft",
+                    MilestoneOrder = actType.DisplayOrder,
+                    MilestoneKey = actType.MilestoneKey ?? actType.Name,
+                    CreatedBy = request.CreatedBy,
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                await unitOfWork.BiddingActivityScheduleRepository.AddAsync(entity, cancellationToken);
+                newMilestones.Add(entity);
+            }
+
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
 
         var response = GetBiddingScheduleByResolutionIdQueryHandler.MapToResponse(bacResolution, newMilestones, newMilestones[0]);
         return ApiResponse<BiddingScheduleResponse>.Success(response, "Bidding schedule generated successfully.");
