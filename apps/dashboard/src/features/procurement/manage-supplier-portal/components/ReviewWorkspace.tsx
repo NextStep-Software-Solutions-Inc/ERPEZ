@@ -82,12 +82,19 @@ export function ReviewWorkspace({
           </div>
           <CardDescription>Submitted on {new Date(selectedBid.submittedAt).toLocaleString()}</CardDescription>
         </div>
-        {selectedBid.totalBidAmount > 0 && (
+        {selectedBid.isFinancialOpened === false ? (
+          <div className="text-right shrink-0">
+            <div className="text-xs text-muted-foreground font-medium">Financial Proposal</div>
+            <Badge variant="outline" className="mt-1 bg-amber-50 text-amber-700 border-amber-200">
+              Sealed (Envelope 2)
+            </Badge>
+          </div>
+        ) : selectedBid.totalBidAmount != null && selectedBid.totalBidAmount > 0 ? (
           <div className="text-right shrink-0">
             <div className="text-xs text-muted-foreground font-medium">Total Quoted Bid</div>
             <div className="text-xl font-bold text-primary">₱{selectedBid.totalBidAmount.toLocaleString()}</div>
           </div>
-        )}
+        ) : null}
       </CardHeader>
 
       <CardContent className="p-6 flex-1 overflow-y-auto space-y-6">

@@ -396,6 +396,13 @@ public class DocumentController(IMediator mediator,
             ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             : "application/pdf";
 
+        if (Response?.Headers != null)
+        {
+            Response.Headers["Cache-Control"] = "private, no-store, no-cache";
+            Response.Headers["Pragma"] = "no-cache";
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+        }
+
         return File(bytes, contentType, document.FileName);
     }
 }

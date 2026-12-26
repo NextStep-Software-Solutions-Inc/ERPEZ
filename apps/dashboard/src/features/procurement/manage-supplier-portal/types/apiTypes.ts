@@ -39,7 +39,8 @@ export interface SupplierApplicationResponse {
   businessAddress?: string
   evaluationStatus: 'Pending' | 'Passed' | 'Failed' | string
   submittedAt: string
-  totalBidAmount: number
+  totalBidAmount?: number | null
+  isFinancialOpened?: boolean
   deliveryPeriod?: string
   paymentTerms?: string
   warrantyTerms?: string

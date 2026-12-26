@@ -157,7 +157,11 @@ public static class DependencyInjection
 
         // ── Other Services ──────────────────────────────────────────────────────────
         services.AddScoped<IFileStorageService, AzureBlobStorageService>();
-        services.AddScoped<IFileAccessPolicyService, FileAccessPolicyService>();
+        services.AddScoped<IEnvelopeConfidentialityGuard, EnvelopeConfidentialityGuard>();
+        services.AddSingleton<IFileAccessAuditSink, StructuredFileAccessAuditSink>();
+        services.AddScoped<FileAccessPolicyService>();
+        services.AddScoped<IFileAccessPolicyService>(sp => sp.GetRequiredService<FileAccessPolicyService>());
+        services.AddScoped<IFileAccessAuthorizer>(sp => sp.GetRequiredService<FileAccessPolicyService>());
         services.AddScoped<IFileRegistryService, FileRegistryService>();
         services.AddSingleton<IStoragePrivacyGuard, StoragePrivacyGuard>();
         services.AddSingleton<IPublicUploadRateLimiter, PublicUploadRateLimiter>();

@@ -68,9 +68,13 @@ export function ApplicantList({ bids, selectedBidId, onSelectBid }: ApplicantLis
                       <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 font-normal", bid.source === 'rfq' ? "bg-violet-50 text-violet-700 border-violet-200" : "bg-sky-50 text-sky-700 border-sky-200")}>
                         {bid.source === 'rfq' ? 'Internal RFQ' : 'Public Portal'}
                       </Badge>
-                      {bid.totalBidAmount > 0 && (
+                      {bid.isFinancialOpened === false ? (
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal bg-amber-50 text-amber-700 border-amber-200">
+                          Sealed (Env 2)
+                        </Badge>
+                      ) : bid.totalBidAmount != null && bid.totalBidAmount > 0 ? (
                         <span className="text-xs font-semibold text-slate-900">₱{bid.totalBidAmount.toLocaleString()}</span>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                   <Badge variant="outline" className={cn('text-[10px] uppercase gap-1 px-1.5 py-0 shrink-0', getStatusColor(bid.status))}>

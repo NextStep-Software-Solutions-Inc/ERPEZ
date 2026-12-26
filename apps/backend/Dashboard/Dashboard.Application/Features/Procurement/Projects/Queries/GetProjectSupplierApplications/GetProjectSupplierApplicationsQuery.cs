@@ -1,3 +1,4 @@
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Entities.Procurement;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -22,7 +23,8 @@ public record ProjectSupplierApplicationDto
     public string? BusinessAddress { get; init; }
     public string EvaluationStatus { get; init; } = string.Empty;
     public DateTime SubmittedAt { get; init; }
-    public decimal TotalBidAmount { get; init; }
+    public decimal? TotalBidAmount { get; init; }
+    public bool IsFinancialOpened { get; init; } = true;
     public string? Remarks { get; init; }
     public string? DeliveryPeriod { get; init; }
     public string? PaymentTerms { get; init; }
@@ -64,7 +66,9 @@ public record SupplierBidItemDto
     public decimal? QualityScore { get; init; }
 }
 
-public class GetProjectSupplierApplicationsQueryHandler(IUnitOfWork unitOfWork)
+public class GetProjectSupplierApplicationsQueryHandler(
+    IUnitOfWork unitOfWork,
+    IEnvelopeConfidentialityGuard? envelopeConfidentialityGuard = null)
     : IRequestHandler<GetProjectSupplierApplicationsQuery, ApiResponse<List<ProjectSupplierApplicationDto>>>
 {
     public async Task<ApiResponse<List<ProjectSupplierApplicationDto>>> Handle(
@@ -84,6 +88,7 @@ public class GetProjectSupplierApplicationsQueryHandler(IUnitOfWork unitOfWork)
             .ToListAsync(cancellationToken);
 
         var biddingSubmissions = await unitOfWork.BiddingSubmissionRepository.Query()
+            .Include(bs => bs.BidOpeningRecord)
             .Where(bs => bs.ProcurementProjectId == request.ProjectId && !bs.IsDeleted)
             .ToListAsync(cancellationToken);
         var biddingSubmissionsMap = biddingSubmissions
@@ -93,6 +98,13 @@ public class GetProjectSupplierApplicationsQueryHandler(IUnitOfWork unitOfWork)
         var result = publicApplications.Select(a =>
         {
             biddingSubmissionsMap.TryGetValue(a.Id, out var bs);
+            var opening = bs?.BidOpeningRecord;
+            var isEnv2Accessible = envelopeConfidentialityGuard != null
+                ? envelopeConfidentialityGuard.IsEnvelope2Accessible(opening)
+                : (opening != null && !opening.IsDeleted &&
+                   string.Equals(opening.Envelope1Result, "Passed", StringComparison.OrdinalIgnoreCase) &&
+                   opening.Envelope2Opened);
+
             return new ProjectSupplierApplicationDto
             {
                 Id = a.Id,
@@ -106,23 +118,29 @@ public class GetProjectSupplierApplicationsQueryHandler(IUnitOfWork unitOfWork)
                 BusinessAddress = a.BusinessAddress,
                 EvaluationStatus = NormalizeStatus(a.Status),
                 SubmittedAt = a.SubmittedAt,
-                TotalBidAmount = bs?.OriginalProposedAmount ?? 0,
+                IsFinancialOpened = isEnv2Accessible,
+                TotalBidAmount = isEnv2Accessible ? bs?.OriginalProposedAmount : null,
                 Remarks = bs?.Remarks ?? a.Remarks,
                 ValidityPeriodDays = bs?.BidSecurityValidityDays,
                 EvaluatedBy = a.EvaluatedBy,
                 EvaluatedAt = a.EvaluatedAt,
-                Documents = a.UploadedDocuments.Select(d => new ApplicationDocumentDto
+                Documents = a.UploadedDocuments.Select(d =>
                 {
-                    Id = d.Id,
-                    ChecklistItemId = d.ChecklistItemId,
-                    Name = d.ChecklistItem?.MasterDocumentType?.Name ?? d.ChecklistItem?.CustomDocumentName ?? d.OriginalFileName,
-                    Type = System.IO.Path.GetExtension(d.OriginalFileName).TrimStart('.').ToUpperInvariant(),
-                    Size = 0,
-                    UploadedAt = d.UploadedAt,
-                    Url = d.BlobStorageUrl,
-                    EnvelopeType = d.ChecklistItem != null && d.ChecklistItem.EnvelopeType != 0
+                    var envType = d.ChecklistItem != null && d.ChecklistItem.EnvelopeType != 0
                         ? d.ChecklistItem.EnvelopeType
-                        : (d.ChecklistItem?.MasterDocumentType?.EnvelopeType ?? 1)
+                        : (d.ChecklistItem?.MasterDocumentType?.EnvelopeType ?? 1);
+
+                    return new ApplicationDocumentDto
+                    {
+                        Id = d.Id,
+                        ChecklistItemId = d.ChecklistItemId,
+                        Name = d.ChecklistItem?.MasterDocumentType?.Name ?? d.ChecklistItem?.CustomDocumentName ?? d.OriginalFileName,
+                        Type = System.IO.Path.GetExtension(d.OriginalFileName).TrimStart('.').ToUpperInvariant(),
+                        Size = 0,
+                        UploadedAt = d.UploadedAt,
+                        Url = envType == 2 && !isEnv2Accessible ? null : d.BlobStorageUrl,
+                        EnvelopeType = envType
+                    };
                 }).ToList()
             };
         }).ToList();

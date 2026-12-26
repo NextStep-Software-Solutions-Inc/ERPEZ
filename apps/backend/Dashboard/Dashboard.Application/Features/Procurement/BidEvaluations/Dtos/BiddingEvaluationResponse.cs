@@ -63,9 +63,10 @@ public class BiddingEvaluatedBidResponse
     public Guid BidOpeningRecordId { get; set; }
     public Guid SupplierId { get; set; }
     public string SupplierName { get; set; } = string.Empty;
-    public decimal OriginalProposedAmount { get; set; }
+    public bool IsFinancialOpened { get; set; } = true;
+    public decimal? OriginalProposedAmount { get; set; }
     public decimal? AsReadBidAmount { get; set; }
-    public decimal EvaluatedBidPrice { get; set; }
+    public decimal? EvaluatedBidPrice { get; set; }
     public decimal? TechnicalScore { get; set; }
     public decimal? NormalizedFinancialScore { get; set; }
     public decimal? TotalScore { get; set; }

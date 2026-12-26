@@ -204,7 +204,7 @@ public class FilesController(
     /// <summary>
     /// Authenticated backend streaming download.
     /// Enforces container privacy, StoredFileMetadata registration, tenant ownership, lifecycle status,
-    /// quarantine blocking, and SealedFinancialBid fail-closed protection.
+    /// quarantine blocking, and WP-0.4 Envelope 2 (Envelope1Result == Passed AND Envelope2Opened == true) sealing.
     /// </summary>
     [HttpGet("download/{fileId}")]
     [HttpGet("{fileId}/download")]
@@ -213,7 +213,28 @@ public class FilesController(
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<IActionResult> Download(Guid fileId, CancellationToken cancellationToken = default)
+    public Task<IActionResult> Download(Guid fileId, CancellationToken cancellationToken = default) =>
+        StreamAuthorizedFileAsync(fileId, FileAccessOperation.Download, cancellationToken);
+
+    /// <summary>
+    /// Authenticated backend streaming preview (WP-0.4).
+    /// Applies the exact same centralized authorization, Envelope 2 confidentiality guard,
+    /// and private/no-store cache headers as Download.
+    /// </summary>
+    [HttpGet("preview/{fileId}")]
+    [HttpGet("{fileId}/preview")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public Task<IActionResult> Preview(Guid fileId, CancellationToken cancellationToken = default) =>
+        StreamAuthorizedFileAsync(fileId, FileAccessOperation.Preview, cancellationToken);
+
+    private async Task<IActionResult> StreamAuthorizedFileAsync(
+        Guid fileId,
+        FileAccessOperation operation,
+        CancellationToken cancellationToken)
     {
         if (!fileRegistryOptions.Value.EnforceRegistry)
             return RegistryNotActivatedResult();
@@ -223,7 +244,7 @@ public class FilesController(
 
         var decision = await fileAccessPolicyService.AuthorizeAsync(
             fileId,
-            FileAccessOperation.Download,
+            operation,
             new FileAccessContext(
                 ActiveTenantId: tenantContextService.TenantId,
                 ActorSub: ResolveActorSub(),
@@ -243,7 +264,8 @@ public class FilesController(
             ? GetContentType(safeDisplayName)
             : metadata.ContentType;
 
-        Response.Headers["Cache-Control"] = "no-store, private";
+        Response.Headers["Cache-Control"] = "private, no-store, no-cache";
+        Response.Headers["Pragma"] = "no-cache";
         Response.Headers["X-Content-Type-Options"] = "nosniff";
         Response.Headers["Content-Disposition"] = $"inline; filename=\"{safeDisplayName}\"";
         Response.Headers["Access-Control-Expose-Headers"] = "Content-Disposition";

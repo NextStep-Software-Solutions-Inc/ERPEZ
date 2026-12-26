@@ -342,17 +342,23 @@ export function BidEvaluationTab({
 
                       {/* Original Submitted Amount */}
                       <TableCell className="text-xs text-muted-foreground">
-                        {formatCurrency(bid.originalProposedAmount)}
+                        {bid.isFinancialOpened === false || bid.originalProposedAmount == null
+                          ? 'Sealed'
+                          : formatCurrency(bid.originalProposedAmount)}
                       </TableCell>
 
                       {/* As-Read Amount */}
                       <TableCell className="text-xs text-default-800">
-                        {formatCurrency(bid.asReadBidAmount)}
+                        {bid.isFinancialOpened === false
+                          ? 'Sealed'
+                          : formatCurrency(bid.asReadBidAmount)}
                       </TableCell>
 
                       {/* Evaluated Bid Price */}
                       <TableCell className="text-xs font-bold text-primary bg-primary/5">
-                        {formatCurrency(bid.evaluatedBidPrice)}
+                        {bid.isFinancialOpened === false || bid.evaluatedBidPrice == null
+                          ? 'Sealed'
+                          : formatCurrency(bid.evaluatedBidPrice)}
                       </TableCell>
 
                       {/* Quality / Weighted score columns */}

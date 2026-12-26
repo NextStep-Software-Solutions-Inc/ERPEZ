@@ -116,7 +116,9 @@ export function PostQualResultDialog({
                   Evaluated Bid Price
                 </span>
                 <span className="font-bold text-default-900 text-sm mt-0.5 block">
-                  ₱ {evaluatedBid.evaluatedBidPrice.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                  {evaluatedBid.isFinancialOpened === false || evaluatedBid.evaluatedBidPrice == null
+                    ? 'Sealed'
+                    : `₱ ${evaluatedBid.evaluatedBidPrice.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`}
                 </span>
               </div>
             </div>

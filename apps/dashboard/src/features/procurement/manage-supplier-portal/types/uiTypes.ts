@@ -30,7 +30,8 @@ export interface SupplierBid {
   philGepsStatus?: 'Active' | 'Inactive' | 'Pending' | string
   certifications?: string[]
   businessAddress?: string
-  totalBidAmount: number
+  totalBidAmount: number | null
+  isFinancialOpened?: boolean
   deliveryPeriod?: string
   paymentTerms?: string
   warrantyTerms?: string

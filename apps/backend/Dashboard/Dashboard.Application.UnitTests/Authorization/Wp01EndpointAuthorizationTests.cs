@@ -56,6 +56,7 @@ public class Wp01EndpointAuthorizationTests
         "FilesController.DeleteTempFile",
         "FilesController.GetDownloadUrl",
         "FilesController.Download",
+        "FilesController.Preview",
         "DocumentController.Download"
     ];
 

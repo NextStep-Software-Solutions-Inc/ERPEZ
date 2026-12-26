@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using ERPEZ.Application.Features.Procurement.BidEvaluations.Dtos;
 using ERPEZ.Application.Features.Procurement.Projects.Queries.GetProjectSupplierApplications;
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -11,7 +12,9 @@ using MediatR;
 
 namespace ERPEZ.Application.Features.Procurement.BidEvaluations.Queries.GetProjectBiddingSubmissions;
 
-public class GetProjectBiddingSubmissionsQueryHandler(IUnitOfWork unitOfWork)
+public class GetProjectBiddingSubmissionsQueryHandler(
+    IUnitOfWork unitOfWork,
+    IEnvelopeConfidentialityGuard? envelopeConfidentialityGuard = null)
     : IRequestHandler<GetProjectBiddingSubmissionsQuery, ApiResponse<List<BiddingSubmissionResponse>>>
 {
     public async Task<ApiResponse<List<BiddingSubmissionResponse>>> Handle(GetProjectBiddingSubmissionsQuery request, CancellationToken cancellationToken)
@@ -42,7 +45,11 @@ public class GetProjectBiddingSubmissionsQueryHandler(IUnitOfWork unitOfWork)
         {
             var supplier = s.Supplier;
             var opening = s.BidOpeningRecord;
-            var isEnv2Opened = opening != null && opening.Envelope1Result == "Passed" && opening.Envelope2Opened;
+            var isEnv2Opened = envelopeConfidentialityGuard != null
+                ? envelopeConfidentialityGuard.IsEnvelope2Accessible(opening)
+                : (opening != null && !opening.IsDeleted &&
+                   string.Equals(opening.Envelope1Result, "Passed", StringComparison.OrdinalIgnoreCase) &&
+                   opening.Envelope2Opened);
 
             return new BiddingSubmissionResponse
             {
@@ -68,7 +75,7 @@ public class GetProjectBiddingSubmissionsQueryHandler(IUnitOfWork unitOfWork)
                     BiddingActivityScheduleId = opening.BiddingActivityScheduleId,
                     Envelope1Result = opening.Envelope1Result,
                     Envelope2Opened = opening.Envelope2Opened,
-                    AsReadBidAmount = opening.AsReadBidAmount,
+                    AsReadBidAmount = isEnv2Opened ? opening.AsReadBidAmount : null,
                     DisqualificationReason = opening.DisqualificationReason,
                     Remarks = opening.Remarks,
                     OpenedById = opening.OpenedById,

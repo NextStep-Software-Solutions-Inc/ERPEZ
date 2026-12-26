@@ -85,9 +85,10 @@ export interface BiddingEvaluatedBidResponse {
   bidOpeningRecordId: string
   supplierId: string
   supplierName: string
-  originalProposedAmount: number
+  isFinancialOpened?: boolean
+  originalProposedAmount?: number | null
   asReadBidAmount?: number | null
-  evaluatedBidPrice: number
+  evaluatedBidPrice?: number | null
   technicalScore?: number | null
   normalizedFinancialScore?: number | null
   totalScore?: number | null
