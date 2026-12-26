@@ -1,5 +1,6 @@
 using ERPEZ.Shared.Authorization;
 using ERPEZ.Shared.Common;
+using ERPEZ.TenantManagement.Api.Extensions;
 using ERPEZ.TenantManagement.Application.Features.Inquiries.Commands.RequestQuote;
 using ERPEZ.TenantManagement.Application.Features.Inquiries.Commands.ScheduleDemo;
 using ERPEZ.TenantManagement.Application.Features.Inquiries.Commands.SubscribeNewsletter;
@@ -10,6 +11,7 @@ using ERPEZ.TenantManagement.Domain.Constants;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ERPEZ.TenantManagement.Api.Controllers;
 
@@ -22,6 +24,7 @@ public class InquiriesController(ISender mediator) : ControllerBase
     /// </summary>
     [HttpPost("quote")]
     [AllowAnonymous]
+    [EnableRateLimiting(PublicRateLimitPolicies.publicInquiries)]
     [ProducesResponseType(typeof(ApiResponse<QuoteResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<QuoteResponseDto>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> RequestQuote([FromBody] RequestQuoteCommand command)
@@ -35,6 +38,7 @@ public class InquiriesController(ISender mediator) : ControllerBase
     /// </summary>
     [HttpPost("subscribe")]
     [AllowAnonymous]
+    [EnableRateLimiting(PublicRateLimitPolicies.publicInquiries)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Subscribe([FromBody] SubscribeNewsletterCommand command)
@@ -48,6 +52,7 @@ public class InquiriesController(ISender mediator) : ControllerBase
     /// </summary>
     [HttpPost("demo")]
     [AllowAnonymous]
+    [EnableRateLimiting(PublicRateLimitPolicies.publicInquiries)]
     [ProducesResponseType(typeof(ApiResponse<DemoResponseDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<DemoResponseDto>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ScheduleDemo([FromBody] ScheduleDemoCommand command)

@@ -58,7 +58,14 @@ public static class DependencyInjection
         services.AddScoped<ILicenseConsumptionService, LicenseConsumptionService>();
         services.AddSingleton<IAuthorizationPolicyProvider, DynamicAuthorizationPolicyProvider>();
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
-        services.AddAuthorization();
+        // WP-0.5 M-1: Explicit global fallback policy requiring authenticated users by default.
+        services.AddAuthorization(options =>
+        {
+            options.FallbackPolicy = new AuthorizationPolicyBuilder()
+                .RequireAuthenticatedUser()
+                .Build();
+        });
+        services.AddPublicEndpointRateLimiting();
         
         services.AddSwaggerGen(c =>
         {

@@ -7,9 +7,11 @@ using ERPEZ.TenantManagement.Domain.Entities;
 using ERPEZ.TenantManagement.Domain.Enums;
 using ERPEZ.TenantManagement.Domain.Interfaces;
 using ERPEZ.TenantManagement.Infrastructure.Persistence.Repositories;
+using ERPEZ.TenantManagement.Api.Extensions;
 using Hangfire;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
@@ -149,6 +151,7 @@ public class AuthController(
     /// Keycloak Authorization Code Flow with PKCE in the browser.
     /// </summary>
     [AllowAnonymous]
+    [EnableRateLimiting(PublicRateLimitPolicies.publicAuth)]
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest? request, CancellationToken cancellationToken)
     {
@@ -320,6 +323,7 @@ public class AuthController(
     /// Registers a new user account, creates an initial organization workspace, and generates a session JWT.
     /// </summary>
     [AllowAnonymous]
+    [EnableRateLimiting(PublicRateLimitPolicies.publicAuth)]
     [HttpPost("register")]
     public async Task<IActionResult> Register([FromBody] RegisterRequest? request, CancellationToken cancellationToken)
     {
@@ -708,6 +712,7 @@ public class AuthController(
     /// Refreshes Keycloak Direct Grant access tokens using a valid refresh token for long-lived sessions.
     /// </summary>
     [AllowAnonymous]
+    [EnableRateLimiting(PublicRateLimitPolicies.publicAuth)]
     [HttpPost("refresh")]
     public async Task<IActionResult> RefreshToken([FromBody] RefreshTokenRequest? request, CancellationToken cancellationToken)
     {

@@ -5,4 +5,4 @@ using MediatR;
 
 namespace ERPEZ.Application.Features.Procurement.SupplierPortal.Queries.GetPublicApplicationStatus;
 
-public record GetPublicApplicationStatusQuery(Guid Id) : IRequest<ApiResponse<PublicApplicationStatusDto>>;
+public record GetPublicApplicationStatusQuery(Guid Id, string? VerificationTin = null) : IRequest<ApiResponse<PublicApplicationStatusDto>>;

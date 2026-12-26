@@ -28,6 +28,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\TenantManagement.Api\TenantManagement.Api.csproj" />
     <ProjectReference Include="..\TenantManagement.Application\TenantManagement.Application.csproj" />
     <ProjectReference Include="..\TenantManagement.Domain\TenantManagement.Domain.csproj" />
     <ProjectReference Include="..\TenantManagement.Infrastructure\TenantManagement.Infrastructure.csproj" />

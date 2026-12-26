@@ -58,12 +58,25 @@ public static class MiddlewareExtensions
         // 7. Authorization (after authentication & JIT provisioning)
         app.UseAuthorization();
 
+        // 7.1 Public endpoint rate limiting (WP-0.5 M-3)
+        app.UseRateLimiter();
+
         // 8. Response caching/compression (after auth, before endpoints)
         app.UseResponseCaching();
         app.UseResponseCompression();
 
-        // 9. Hangfire Dashboard endpoint & PSDBM automated recurring jobs
-        app.UseHangfireDashboard();
+        // 9. Hangfire Dashboard endpoint (WP-0.5 H-1: disabled by default outside Development;
+        //    requires authenticated Platform Administrator authorization whenever enabled)
+        var enableHangfireDashboard = app.Configuration.GetValue(
+            "Hangfire:EnableDashboard",
+            app.Environment.IsDevelopment());
+        if (enableHangfireDashboard)
+        {
+            app.UseHangfireDashboard("/hangfire", new DashboardOptions
+            {
+                Authorization = [new HangfireDashboardAuthorizationFilter()]
+            });
+        }
         if (app.Configuration.GetValue("Psdbm:EnableRecurringJobs", true))
         {
             app.UsePsdbmRecurringJobs();

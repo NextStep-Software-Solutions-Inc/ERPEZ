@@ -11,8 +11,10 @@ using ERPEZ.TenantManagement.Application.Features.Licenses.Queries.GetTenantLice
 using ERPEZ.TenantManagement.Application.Features.Licenses.Queries.ValidateLicense;
 using ERPEZ.TenantManagement.Domain.Constants;
 using MediatR;
+using ERPEZ.TenantManagement.Api.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ERPEZ.TenantManagement.Api.Controllers;
 
@@ -77,6 +79,7 @@ public class LicensesController(ISender mediator) : ControllerBase
 
     [HttpPost("validate")]
     [AllowAnonymous]
+    [EnableRateLimiting(PublicRateLimitPolicies.publicLicenseValidate)]
     [ProducesResponseType(typeof(ApiResponse<LicenseValidationResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ValidateLicense([FromBody] ValidateLicenseQuery query)
     {

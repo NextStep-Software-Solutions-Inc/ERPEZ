@@ -1,3 +1,4 @@
+using ERPEZ.Api.Extensions;
 using ERPEZ.Application.Features.Procurement.SupplierPortal.Commands.SubmitPublicApplication;
 using ERPEZ.Application.Features.Procurement.SupplierPortal.Commands.ValidatePublicApplication;
 using ERPEZ.Application.Features.Procurement.SupplierPortal.Dtos;
@@ -10,6 +11,7 @@ using ERPEZ.Shared.Common;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using ERPEZ.Application.Interfaces;
 using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Application.Features.Procurement.RequestForQuotation.Commands.GenerateRFQDocument;
@@ -169,8 +171,10 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
     /// Download official RFQ document (PDF) for an approved RFQ opportunity on the public portal.
     /// </summary>
     [HttpGet("projects/{id:guid}/rfq-document")]
+    [EnableRateLimiting(PublicRateLimitPolicies.publicRfqPdf)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> DownloadPublicRfqDocument(
         Guid id,
         [FromServices] IUnitOfWork unitOfWork,
@@ -219,7 +223,12 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
 
         var bytes = await storageService.GetAsync(doc.StoragePath, cancellationToken);
         var fileName = doc.FileName ?? $"RFQ_{rfq.RFQNumber}.pdf";
-        Response.Headers["Content-Disposition"] = $"inline; filename=\"{fileName}\"";
+        if (Response?.Headers != null)
+        {
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+            Response.Headers["Cache-Control"] = "public, max-age=300";
+            Response.Headers["Content-Disposition"] = $"inline; filename=\"{fileName}\"";
+        }
         return File(bytes, "application/pdf", fileName);
     }
 
@@ -250,8 +259,10 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
     /// Prevents storage exhaustion if the project is closed, deadline passed, duplicate TIN, or over ABC.
     /// </summary>
     [HttpPost("projects/{id:guid}/validate-application")]
+    [EnableRateLimiting(PublicRateLimitPolicies.publicValidate)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> ValidateApplication(Guid id, [FromBody] ValidatePublicApplicationRequest request)
     {
         var command = new ValidatePublicApplicationCommand(
@@ -285,9 +296,11 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
     /// This allows the supplier to preview or download the filled RFQ, apply signature/stamp, and attach it to their application.
     /// </summary>
     [HttpPost("projects/{id:guid}/generate-quotation")]
+    [EnableRateLimiting(PublicRateLimitPolicies.publicQuotation)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> GeneratePublicQuotation(
         Guid id,
         [FromBody] ValidatePublicApplicationRequest request,
@@ -299,22 +312,32 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
         var rfq = await unitOfWork.RFQRepository.GetRFQWithDetailsAsync(id, cancellationToken);
         if (rfq == null)
         {
-            var project = await unitOfWork.ProcurementProjectRepository.GetByIdAsync(id, cancellationToken);
-            if (project?.ConsolidatedPRId != null)
+            var project = await unitOfWork.ProcurementProjectRepository.GetWithPublicDetailsByIdAsync(id, cancellationToken);
+            if (project != null)
             {
-                rfq = await unitOfWork.RFQRepository.FindAsync(
-                    r => r.ConsolidatedPRId == project.ConsolidatedPRId && !r.IsDeleted,
-                    cancellationToken);
-                if (rfq != null)
+                string[] allowedFallbackStatuses = ["Open", "ClosingSoon", "Published", "ROUTED_TO_PORTAL", "Active", "Posted"];
+                var isProjectPublic = project.BiddingDocument is not null
+                    ? project.BiddingDocument.Status == "Posted"
+                    : allowedFallbackStatuses.Contains(project.Status);
+
+                if (isProjectPublic && project.ConsolidatedPRId != null)
                 {
-                    rfq = await unitOfWork.RFQRepository.GetRFQWithDetailsAsync(rfq.Id, cancellationToken);
+                    rfq = await unitOfWork.RFQRepository.FindAsync(
+                        r => r.ConsolidatedPRId == project.ConsolidatedPRId && !r.IsDeleted,
+                        cancellationToken);
+                    if (rfq != null)
+                    {
+                        rfq = await unitOfWork.RFQRepository.GetRFQWithDetailsAsync(rfq.Id, cancellationToken);
+                    }
                 }
             }
         }
 
-        if (rfq == null)
+        // WP-0.5 H-3: Require Approved RFQ status (and public project visibility if resolved via project)
+        // to prevent anonymous extraction of Draft/Internal RFQ line items, ABC, and PR details.
+        if (rfq == null || rfq.IsDeleted || rfq.Status != StatusEnum.Approved)
         {
-            return NotFound(ApiResponse<object>.Fail("RFQ opportunity not found."));
+            return NotFound(ApiResponse<object>.Fail("Approved RFQ opportunity not found."));
         }
 
         Guid officeId = Guid.Empty;
@@ -431,7 +454,13 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
         var bytes = await rendererService.RenderAsync(rfqData, DocumentType.Rfq, ExportFormat.Pdf, cancellationToken);
         var safeCompanyName = string.Concat((request.CompanyName ?? "Supplier").Split(Path.GetInvalidFileNameChars()));
         var fileName = $"RFQ_{rfq.RFQNumber}_Quotation_{safeCompanyName}.pdf";
-        Response.Headers["Content-Disposition"] = $"inline; filename=\"{fileName}\"";
+        if (Response?.Headers != null)
+        {
+            Response.Headers["Cache-Control"] = "private, no-store, no-cache";
+            Response.Headers["Pragma"] = "no-cache";
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+            Response.Headers["Content-Disposition"] = $"inline; filename=\"{fileName}\"";
+        }
         return File(bytes, "application/pdf", fileName);
     }
 
@@ -439,8 +468,10 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
     /// Submit a public supplier application with required documents for a procurement project.
     /// </summary>
     [HttpPost("projects/{id:guid}/apply")]
+    [EnableRateLimiting(PublicRateLimitPolicies.publicApply)]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> SubmitApplication(Guid id, [FromBody] SubmitPublicApplicationRequest request)
     {
         var command = new SubmitPublicApplicationCommand(
@@ -470,14 +501,26 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
     }
 
     /// <summary>
-    /// Check application submission and review status.
+    /// Check application submission and review status (WP-0.5 M-2: requires applicant TIN ownership proof and masks PII).
     /// </summary>
     [HttpGet("applications/{id:guid}/status")]
+    [EnableRateLimiting(PublicRateLimitPolicies.publicStatus)]
     [ProducesResponseType(typeof(ApiResponse<PublicApplicationStatusDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> GetApplicationStatus(Guid id)
     {
-        var result = await mediator.Send(new GetPublicApplicationStatusQuery(id));
+        // WP-0.5b M-2a: Accept applicant TIN strictly via HTTP header (never query string)
+        // so supplier tax identifiers do not leak into URLs, access logs, or browser history.
+        var effectiveTin = Request?.Headers["X-Applicant-Tin"].FirstOrDefault();
+
+        if (Response?.Headers != null)
+        {
+            Response.Headers["Cache-Control"] = "private, no-store, no-cache";
+            Response.Headers["Pragma"] = "no-cache";
+        }
+
+        var result = await mediator.Send(new GetPublicApplicationStatusQuery(id, effectiveTin));
         return result.Succeeded ? Ok(result) : NotFound(result);
     }
 }

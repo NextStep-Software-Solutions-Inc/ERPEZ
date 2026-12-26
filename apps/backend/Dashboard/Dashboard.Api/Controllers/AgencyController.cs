@@ -3,20 +3,25 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using ERPEZ.Api.Extensions;
 using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Shared.Authorization;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Constants;
+using ERPEZ.Shared.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ERPEZ.Api.Controllers;
 
 [ApiController]
 [Route("agency")]
 [Authorize]
-public class AgencyController(IAgencyLetterheadService letterheadService) : ControllerBase
+public class AgencyController(
+    IAgencyLetterheadService letterheadService,
+    ITenantContextService? tenantContextService = null) : ControllerBase
 {
     private static readonly HashSet<string> allowedImageExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -35,14 +40,28 @@ public class AgencyController(IAgencyLetterheadService letterheadService) : Cont
 
     [HttpGet("logo")]
     [AllowAnonymous]
+    [EnableRateLimiting(PublicRateLimitPolicies.publicRead)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetLogo(CancellationToken cancellationToken)
     {
+        // WP-0.5 M-4: Fail closed when anonymous request has no explicitly resolved tenant context
+        // so one tenant's logo can never be returned for an unresolved or ambiguous request.
+        if (tenantContextService == null || !tenantContextService.IsResolved || tenantContextService.TenantId == Guid.Empty)
+        {
+            return NotFound(ApiResponse<object>.Fail("Agency logo not found."));
+        }
+
         var logoBytes = await letterheadService.GetLogoAsync(cancellationToken);
         if (logoBytes == null || logoBytes.Length == 0)
         {
             return NotFound(ApiResponse<object>.Fail("No agency logo configured."));
+        }
+
+        if (Response?.Headers != null)
+        {
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+            Response.Headers["Cache-Control"] = "private, max-age=300";
         }
 
         return File(logoBytes, "image/png");
