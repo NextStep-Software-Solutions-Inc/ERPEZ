@@ -312,13 +312,21 @@ public sealed class FileRegistryService(
             tracked.PromotedAtUtc = now;
             tracked.ExpiresAtUtc = null;
             tracked.UpdatedAt = now;
-            tracked.UpdatedBy = "PublicPortal";
+            tracked.UpdatedBy = string.Equals(tracked.UpdatedBy, "PublicPortal", StringComparison.Ordinal)
+                ? "PublicPortal"
+                : (httpContextAccessor?.HttpContext?.User?.FindFirstValue(ClaimTypes.NameIdentifier)
+                    ?? httpContextAccessor?.HttpContext?.User?.FindFirstValue("sub")
+                    ?? tracked.UpdatedBy
+                    ?? "System");
             tracked.EnsureTenantInvariant();
 
             await dbContext.SaveChangesAsync(cancellationToken);
 
-            // Best-effort temp blob deletion after permanent metadata is committed.
-            await SafeDeleteBlobAsync(AzureBlobStorageService.tempContainerName, staged.SourceTempBlobPath, cancellationToken);
+            // Best-effort temp blob deletion strictly AFTER permanent metadata is committed.
+            if (!string.IsNullOrWhiteSpace(staged.SourceTempBlobPath))
+            {
+                await SafeDeleteBlobAsync(AzureBlobStorageService.tempContainerName, staged.SourceTempBlobPath, cancellationToken);
+            }
         }
     }
 
@@ -334,19 +342,36 @@ public sealed class FileRegistryService(
                 // Keep PublicUploadTokenConsumedAtUtc intact so a failed submission's token can NEVER be reused.
                 var tracked = await dbContext.StoredFileMetadata!
                     .FirstOrDefaultAsync(f => f.Id == staged.FileId && !f.IsDeleted, cancellationToken);
+
+                // Never delete blobs belonging to an already-Permanent shared file.
+                if (tracked != null && tracked.LifecycleStatus == FileLifecycleStatus.Permanent)
+                {
+                    continue;
+                }
+
                 if (tracked != null && tracked.LifecycleStatus == FileLifecycleStatus.PendingPromotion)
                 {
+                    var compensationActor = string.Equals(tracked.UpdatedBy, "PublicPortal", StringComparison.Ordinal)
+                        ? "PublicPortal:Compensation"
+                        : "Workflow:Compensation";
+
                     tracked.LifecycleStatus = FileLifecycleStatus.Deleted;
                     tracked.IsDeleted = true;
                     tracked.DeletedAt = now;
-                    tracked.DeletedBy = "PublicPortal:Compensation";
+                    tracked.DeletedBy = compensationActor;
                     tracked.UpdatedAt = now;
-                    tracked.UpdatedBy = "PublicPortal:Compensation";
+                    tracked.UpdatedBy = compensationActor;
                     await dbContext.SaveChangesAsync(cancellationToken);
                 }
 
-                await SafeDeleteBlobAsync(AzureBlobStorageService.permanentContainerName, staged.TargetPermanentBlobPath, cancellationToken);
-                await SafeDeleteBlobAsync(AzureBlobStorageService.tempContainerName, staged.SourceTempBlobPath, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(staged.TargetPermanentBlobPath))
+                {
+                    await SafeDeleteBlobAsync(AzureBlobStorageService.permanentContainerName, staged.TargetPermanentBlobPath, cancellationToken);
+                }
+                if (!string.IsNullOrWhiteSpace(staged.SourceTempBlobPath))
+                {
+                    await SafeDeleteBlobAsync(AzureBlobStorageService.tempContainerName, staged.SourceTempBlobPath, cancellationToken);
+                }
             }
             catch (Exception ex)
             {
@@ -825,7 +850,11 @@ public sealed class FileRegistryService(
             await fileLock.WaitAsync(cancellationToken);
             try
             {
-                var ownerExists = await OwningRecordExistsAsync(item.OwnerResourceType, item.OwnerResourceId, cancellationToken);
+                var ownerExists = await OwningRecordExistsAsync(
+                    item.OwnerResourceType,
+                    item.OwnerResourceId,
+                    item.TenantId,
+                    cancellationToken);
                 var targetPermanentPath = AzureBlobStorageService.BuildTenantBlobPath(
                     item.TenantId,
                     item.Id,
@@ -875,6 +904,103 @@ public sealed class FileRegistryService(
         }
 
         return new IncompletePromotionRecoveryResult(finalized, compensated, failed);
+    }
+
+    public async Task<StagedFilePromotion> StageWorkflowFileAsync(
+        Guid fileId,
+        FileAccessScope scope,
+        FileConfidentialityLevel confidentiality,
+        string ownerResourceType,
+        Guid ownerResourceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!options.Value.EnforceRegistry)
+        {
+            throw new InvalidOperationException(
+                "File promotion is disabled until WP-0.3B migration and WP-0.3C backfill activate StoredFileMetadata enforcement.");
+        }
+
+        if (storagePrivacyGuard != null && !await storagePrivacyGuard.EnsureContainersPrivateAsync(cancellationToken))
+        {
+            throw new InvalidOperationException(
+                "Storage container privacy verification failed. Protected file promotion is blocked.");
+        }
+
+        var activeTenantId = tenantContextService?.TenantId ?? Guid.Empty;
+        if (activeTenantId == Guid.Empty)
+        {
+            throw new UnauthorizedAccessException("A valid server-resolved TenantId is required to promote files.");
+        }
+
+        var user = httpContextAccessor?.HttpContext?.User;
+        var actorSub = user?.FindFirstValue(ClaimTypes.NameIdentifier) ?? user?.FindFirstValue("sub");
+
+        var fileLock = fileTransitionLocks.GetOrAdd(fileId, _ => new SemaphoreSlim(1, 1));
+        await fileLock.WaitAsync(cancellationToken);
+        try
+        {
+            var decision = await accessPolicyService.AuthorizeAsync(
+                fileId,
+                FileAccessOperation.Promote,
+                new FileAccessContext(
+                    ActiveTenantId: activeTenantId,
+                    ActorSub: actorSub,
+                    IsAuthenticated: true),
+                cancellationToken);
+
+            if (!decision.Allowed || decision.Metadata == null)
+                throw new UnauthorizedAccessException(decision.Reason);
+
+            var tracked = await dbContext.StoredFileMetadata!
+                .FirstOrDefaultAsync(f => f.Id == fileId && !f.IsDeleted, cancellationToken)
+                ?? throw new FileNotFoundException($"StoredFileMetadata '{fileId}' not found.");
+
+            // Idempotent & shared-reference safe: if already Permanent in this tenant, reuse without mutating or deleting blobs.
+            if (tracked.LifecycleStatus == FileLifecycleStatus.Permanent)
+            {
+                return new StagedFilePromotion(
+                    FileId: tracked.Id,
+                    Url: $"/files/download/{tracked.Id}",
+                    OriginalFileName: tracked.OriginalFileName,
+                    SourceTempBlobPath: string.Empty,
+                    TargetPermanentBlobPath: tracked.BlobPath);
+            }
+
+            var now = DateTime.UtcNow;
+            var sourceTempPath = tracked.BlobPath;
+            var targetPermanentPath = AzureBlobStorageService.BuildTenantBlobPath(
+                tracked.TenantId,
+                tracked.Id,
+                tracked.OriginalFileName,
+                isPublicTemp: false);
+
+            tracked.LifecycleStatus = FileLifecycleStatus.PendingPromotion;
+            tracked.PromotionStartedAtUtc = now;
+            tracked.AccessScope = scope;
+            tracked.ConfidentialityLevel = confidentiality;
+            tracked.OwnerResourceType = ownerResourceType;
+            tracked.OwnerResourceId = ownerResourceId;
+            tracked.UpdatedAt = now;
+            tracked.UpdatedBy = actorSub ?? "System";
+            tracked.EnsureTenantInvariant();
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            // Copy temp -> permanent WITHOUT deleting temp blob.
+            // Temp blob is deleted only in FinalizeStagedPromotionsAsync after the owning DB transaction commits.
+            await fileStorageService.CopyTempToPermanentAsync(sourceTempPath, targetPermanentPath, cancellationToken);
+
+            return new StagedFilePromotion(
+                FileId: tracked.Id,
+                Url: $"/files/download/{tracked.Id}",
+                OriginalFileName: tracked.OriginalFileName,
+                SourceTempBlobPath: sourceTempPath,
+                TargetPermanentBlobPath: targetPermanentPath);
+        }
+        finally
+        {
+            fileLock.Release();
+        }
     }
 
     public async Task<(string Url, string OriginalFileName)> PromoteWorkflowFileAsync(
@@ -1014,10 +1140,29 @@ public sealed class FileRegistryService(
         return rfq.TenantId != Guid.Empty ? rfq.TenantId : null;
     }
 
-    private async Task<bool> OwningRecordExistsAsync(string? ownerResourceType, Guid? ownerResourceId, CancellationToken cancellationToken)
+    private async Task<bool> OwningRecordExistsAsync(
+        string? ownerResourceType,
+        Guid? ownerResourceId,
+        Guid? expectedTenantId,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(ownerResourceType) || !ownerResourceId.HasValue || ownerResourceId.Value == Guid.Empty)
             return false;
+
+        if (string.Equals(ownerResourceType, "BACAppointment", StringComparison.OrdinalIgnoreCase))
+        {
+            if (dbContext.BACAppointments == null)
+                return false;
+
+            return await dbContext.BACAppointments
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .AnyAsync(a =>
+                    a.Id == ownerResourceId.Value &&
+                    !a.IsDeleted &&
+                    (!expectedTenantId.HasValue || a.TenantId == expectedTenantId.Value),
+                    cancellationToken);
+        }
 
         if (string.Equals(ownerResourceType, "ApplicationUploadedDocument", StringComparison.OrdinalIgnoreCase))
         {
@@ -1184,6 +1329,11 @@ public sealed class FileRegistryService(
         if (dbContext.CSEItems != null &&
             await dbContext.CSEItems.IgnoreQueryFilters().AsNoTracking()
                 .AnyAsync(x => !x.IsDeleted && x.ImageURL != null && x.ImageURL.Contains(idStr), cancellationToken))
+            return true;
+
+        if (dbContext.BACAppointments != null &&
+            await dbContext.BACAppointments.IgnoreQueryFilters().AsNoTracking()
+                .AnyAsync(x => !x.IsDeleted && x.SupportingDocumentFileId == fileId, cancellationToken))
             return true;
 
         return false;

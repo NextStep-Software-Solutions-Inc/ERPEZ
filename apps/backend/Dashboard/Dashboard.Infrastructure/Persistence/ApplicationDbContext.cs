@@ -196,6 +196,9 @@ public class ApplicationDbContext : DbContext
     public DbSet<ProcurementProjectAPPItem>? ProcurementProjectAPPItems { get; set; }
     public DbSet<BACResolution>? BACResolutions { get; set; }
     public DbSet<BiddingRound>? BiddingRounds { get; set; }
+    public DbSet<BACCommittee>? BACCommittees { get; set; }
+    public DbSet<BACAppointment>? BACAppointments { get; set; }
+    public DbSet<BACProjectAssignment>? BACProjectAssignments { get; set; }
     public DbSet<BACResolutionWhereasClauseItem>? BACResolutionWhereasClauseItems { get; set; }
     public DbSet<BACResolutionClauseLink>? BACResolutionClauseLinks { get; set; }
     public DbSet<BACMember>? BACMembers { get; set; }
@@ -3754,6 +3757,9 @@ public class ApplicationDbContext : DbContext
         modelBuilder.ApplyConfiguration(new AmsLicenseSettingConfiguration());
         modelBuilder.ApplyConfiguration(new StoredFileMetadataConfiguration());
         modelBuilder.ApplyConfiguration(new ERPEZ.Infrastructure.Persistence.Configurations.Procurement.BiddingRoundConfiguration());
+        modelBuilder.ApplyConfiguration(new ERPEZ.Infrastructure.Persistence.Configurations.Procurement.BACCommitteeConfiguration());
+        modelBuilder.ApplyConfiguration(new ERPEZ.Infrastructure.Persistence.Configurations.Procurement.BACAppointmentConfiguration());
+        modelBuilder.ApplyConfiguration(new ERPEZ.Infrastructure.Persistence.Configurations.Procurement.BACProjectAssignmentConfiguration());
 
         // Apply Global Query Filters to all TenantScopedEntity types
         ApplyTenantFilters(modelBuilder);

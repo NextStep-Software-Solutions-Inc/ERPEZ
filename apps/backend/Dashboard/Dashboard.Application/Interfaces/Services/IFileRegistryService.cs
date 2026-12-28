@@ -124,6 +124,21 @@ public interface IFileRegistryService
     Task<IncompletePromotionRecoveryResult> RecoverIncompletePromotionsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Phase 1 of recovery-safe authenticated workflow promotion (WP-0.3A.3 / Phase B0.2c):
+    /// derives TenantId and ActorSub from the active server context, verifies container privacy and tenant ownership,
+    /// records PendingPromotion with OwnerResourceType/OwnerResourceId, and copies temp -> permanent
+    /// WITHOUT deleting the temporary blob (temp deletion occurs only in FinalizeStagedPromotionsAsync
+    /// after the owning domain transaction commits).
+    /// </summary>
+    Task<StagedFilePromotion> StageWorkflowFileAsync(
+        Guid fileId,
+        FileAccessScope scope,
+        FileConfidentialityLevel confidentiality,
+        string ownerResourceType,
+        Guid ownerResourceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Server-context workflow promotion helper: derives TenantId and ActorSub from the active server context,
     /// verifies container privacy, and promotes Temp -> Permanent (or GlobalTemplate with TenantId = null).
     /// Idempotent for shared same-tenant permanent files (never creates duplicate metadata rows).

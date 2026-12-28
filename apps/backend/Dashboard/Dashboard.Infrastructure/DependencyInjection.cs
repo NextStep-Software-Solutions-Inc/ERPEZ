@@ -163,6 +163,10 @@ public static class DependencyInjection
         services.AddScoped<IFileAccessPolicyService>(sp => sp.GetRequiredService<FileAccessPolicyService>());
         services.AddScoped<IFileAccessAuthorizer>(sp => sp.GetRequiredService<FileAccessPolicyService>());
         services.AddScoped<IFileRegistryService, FileRegistryService>();
+        services.AddScoped<IBacAppointmentVerifier, BacAppointmentVerifier>();
+        services.AddScoped<IBACCommitteeRepository, BACCommitteeRepository>();
+        services.AddScoped<IBACAppointmentRepository, BACAppointmentRepository>();
+        services.AddScoped<IBACProjectAssignmentRepository, BACProjectAssignmentRepository>();
         services.AddSingleton<IStoragePrivacyGuard, StoragePrivacyGuard>();
         services.AddSingleton<IPublicUploadRateLimiter, PublicUploadRateLimiter>();
         services.AddHostedService<StoragePrivacyStartupHostedService>();

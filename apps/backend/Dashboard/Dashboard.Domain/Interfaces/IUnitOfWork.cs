@@ -126,6 +126,9 @@ public interface IUnitOfWork
     IBACResolutionRepository BACResolutionRepository { get; }
     IBiddingRoundRepository BiddingRoundRepository { get; }
     IRepository<ERPEZ.Domain.Entities.Procurement.BACMember> BACMemberRepository { get; }
+    IBACCommitteeRepository BACCommitteeRepository { get; }
+    IBACAppointmentRepository BACAppointmentRepository { get; }
+    IBACProjectAssignmentRepository BACProjectAssignmentRepository { get; }
     IBiddingActivityScheduleRepository BiddingActivityScheduleRepository { get; }
     IRepository<ERPEZ.Domain.Entities.Procurement.PublicHoliday> PublicHolidayRepository { get; }
     IMasterDocumentTypeRepository    MasterDocumentTypeRepository    { get; }
