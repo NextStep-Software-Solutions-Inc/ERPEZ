@@ -14,6 +14,8 @@ public static class ConfigurationExtensions
         builder.Configuration.AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
         builder.Configuration.AddJsonFile($"appsettings.{env.EnvironmentName}.json", optional: true, reloadOnChange: true);
         builder.Configuration.AddUserSecrets(typeof(Program).Assembly, optional: true);
+        // Preserve standard ASP.NET Core precedence: explicit environment variables override appsettings and User Secrets.
+        builder.Configuration.AddEnvironmentVariables();
 
         builder.Services.Configure<CorsSettings>(builder.Configuration.GetSection("Cors"));
 
