@@ -33,7 +33,7 @@ public sealed class GetBACAppointmentsQueryHandler(
         var effectiveDateUtc = request.AsOfDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
         var items = request.CommitteeId.HasValue
             ? await unitOfWork.BACAppointmentRepository.GetByCommitteeIdAsync(request.CommitteeId.Value, cancellationToken)
-            : await unitOfWork.BACAppointmentRepository.FindAllAsync(a => a.TenantId == tenantId && !a.IsDeleted, cancellationToken);
+            : await unitOfWork.BACAppointmentRepository.GetByTenantIdAsync(tenantId, cancellationToken);
 
         var filtered = items.Where(a => a.TenantId == tenantId && !a.IsDeleted);
         if (request.Status.HasValue)

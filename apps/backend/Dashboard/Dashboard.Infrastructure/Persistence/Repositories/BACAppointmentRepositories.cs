@@ -54,9 +54,21 @@ public class BACAppointmentRepository : Repository<BACAppointment>, IBACAppointm
             .FirstOrDefaultAsync(a => a.Id == id && !a.IsDeleted, cancellationToken);
     }
 
+    public async Task<List<BACAppointment>> GetByTenantIdAsync(Guid tenantId, CancellationToken cancellationToken = default)
+    {
+        return await context.Set<BACAppointment>()
+            .Include(a => a.Committee)
+            .Include(a => a.ProjectAssignments.Where(pa => !pa.IsDeleted))
+            .Where(a => a.TenantId == tenantId && !a.IsDeleted)
+            .OrderByDescending(a => a.EffectiveFrom)
+            .ThenBy(a => a.OfficialName)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<List<BACAppointment>> GetByCommitteeIdAsync(Guid committeeId, CancellationToken cancellationToken = default)
     {
         return await context.Set<BACAppointment>()
+            .Include(a => a.Committee)
             .Include(a => a.ProjectAssignments.Where(pa => !pa.IsDeleted))
             .Where(a => a.BACCommitteeId == committeeId && !a.IsDeleted)
             .OrderByDescending(a => a.EffectiveFrom)

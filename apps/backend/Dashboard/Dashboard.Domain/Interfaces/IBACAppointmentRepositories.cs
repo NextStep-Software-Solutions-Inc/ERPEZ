@@ -14,6 +14,7 @@ public interface IBACCommitteeRepository : IRepository<BACCommittee>
 public interface IBACAppointmentRepository : IRepository<BACAppointment>
 {
     Task<BACAppointment?> GetWithDetailsAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<List<BACAppointment>> GetByTenantIdAsync(Guid tenantId, CancellationToken cancellationToken = default);
     Task<List<BACAppointment>> GetByCommitteeIdAsync(Guid committeeId, CancellationToken cancellationToken = default);
     Task<List<BACAppointment>> GetActiveByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<List<BACAppointment>> GetHistoryChainAsync(Guid appointmentId, CancellationToken cancellationToken = default);

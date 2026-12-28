@@ -88,6 +88,14 @@ export function AppointmentsPanel({
 
   const activeCommittees = useMemo(() => committees.filter((c) => c.isActive), [committees])
 
+  const committeeNameMap = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const c of committees) {
+      map.set(c.id, c.name)
+    }
+    return map
+  }, [committees])
+
   const {
     data: appointments = [],
     isLoading,
@@ -122,14 +130,16 @@ export function AppointmentsPanel({
   const filteredAppointments = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return appointments
-    return appointments.filter(
-      (a) =>
+    return appointments.filter((a) => {
+      const resolvedCommitteeName = a.committeeName || committeeNameMap.get(a.bacCommitteeId) || ''
+      return (
         a.officialName.toLowerCase().includes(q) ||
         a.appointmentOrderNumber.toLowerCase().includes(q) ||
-        (a.committeeName || '').toLowerCase().includes(q) ||
-        (a.officialPosition || '').toLowerCase().includes(q),
-    )
-  }, [appointments, search])
+        resolvedCommitteeName.toLowerCase().includes(q) ||
+        (a.officialPosition || '').toLowerCase().includes(q)
+      )
+    })
+  }, [appointments, committeeNameMap, search])
 
   const invalidateAppointmentQueries = (id?: string | null) => {
     queryClient.invalidateQueries({ queryKey: ['bac-appointments'] })
@@ -416,7 +426,7 @@ export function AppointmentsPanel({
                       </div>
                     </TableCell>
                     <TableCell className="text-xs font-medium text-default-800">
-                      {appt.committeeName || '—'}
+                      {appt.committeeName || committeeNameMap.get(appt.bacCommitteeId) || '—'}
                     </TableCell>
                     <TableCell>
                       <div className="text-xs font-semibold text-default-900">
