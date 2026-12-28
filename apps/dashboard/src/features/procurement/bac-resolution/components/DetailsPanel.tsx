@@ -1,10 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
   FileText,
   ScrollText,
   ShieldCheck,
-  Users,
   Send,
   Printer,
   Sparkles,
@@ -23,6 +22,7 @@ import {
   CalendarRange,
   AlertTriangle,
   Eye,
+  Lock,
 } from 'lucide-react'
 import { ConsolidatedPrItemDetailsModal, type ConsolidatedPrItemDetails } from '../dialogs/ConsolidatedPrItemDetailsModal'
 import { toast } from 'sonner'
@@ -51,7 +51,17 @@ import {
   isBacProjectReadyForScheduling,
   isBacProjectPublicBidding,
 } from '../utils/bacResolutionWorkflow'
-import { useApproveBacResolution, useReturnBacResolution } from '../handlers'
+import {
+  useApproveSpecificBacResolution,
+  useBacResolutionSignatoriesPreview,
+  useReturnBacResolution,
+} from '../handlers'
+import { BacResolutionSignatoriesCard } from './BacResolutionSignatoriesCard'
+import {
+  canApproveBacResolution,
+  extractApiErrorMessage,
+  isBacCommitteeEditableStatus,
+} from '../hooks/useActiveBacCommittees'
 import { Badge } from '@/components/ui/badge'
 
 const useBacResolution = createQueryHookFromTemplate(getBacResolutionRequest)
@@ -90,11 +100,12 @@ export function DetailsPanel({
   const [activeTab, setActiveTab] = useState('overview')
   const [approveOpen, setApproveOpen] = useState(false)
   const [returnOpen, setReturnOpen] = useState(false)
+  const [selectedResolutionId, setSelectedResolutionId] = useState<string | null>(null)
   const [selectedCprItem, setSelectedCprItem] = useState<ConsolidatedPrItemDetails | null>(null)
   const [isCprModalOpen, setIsCprModalOpen] = useState(false)
 
-  const { mutateAsync: approveBacResolution, isPending: isApproving } =
-    useApproveBacResolution()
+  const { mutateAsync: approveSpecificBacResolution, isPending: isApproving } =
+    useApproveSpecificBacResolution()
   const { mutateAsync: returnBacResolution, isPending: isReturning } =
     useReturnBacResolution()
 
@@ -113,25 +124,47 @@ export function DetailsPanel({
     enabled: !!selectedId,
   })
 
-  const handleApprove = async ({
-    signedDocument,
-  }: ApproveBacResolutionFormValues) => {
-    if (!selectedId) return
+  const projectResolutions = responseData?.data?.bacResolutions ?? []
+  const defaultResolution =
+    projectResolutions.find(
+      (r) =>
+        (r.status || '').toLowerCase() === 'submitted' &&
+        !r.signatoriesLockedAtUtc,
+    ) ?? projectResolutions[0]
+
+  useEffect(() => {
+    setSelectedResolutionId(defaultResolution?.id ?? null)
+  }, [selectedId, defaultResolution?.id])
+
+  const activeResolution =
+    projectResolutions.find((r) => r.id === selectedResolutionId) ??
+    defaultResolution
+
+  const { data: signatoriesPreviewResponse } = useBacResolutionSignatoriesPreview({
+    pathParams: { resolutionId: activeResolution?.id || '' },
+    queryParams: {},
+    enabled: Boolean(activeResolution?.id),
+  })
+  const signatoriesPreview = signatoriesPreviewResponse?.data ?? null
+
+  const handleApprove = async ({ remarks }: ApproveBacResolutionFormValues) => {
+    const targetResolutionId = activeResolution?.id
+    if (!targetResolutionId) {
+      toast.error('No BAC Resolution record found to approve.')
+      return
+    }
 
     try {
       await toast.promise(
-        approveBacResolution({
-          pathParams: { id: selectedId },
-          payload: { signedDocument },
-          queryParams: { id: selectedId },
+        approveSpecificBacResolution({
+          pathParams: { resolutionId: targetResolutionId },
+          payload: { remarks },
         }),
         {
-          loading: 'Uploading document and approving BAC Resolution...',
-          success: 'BAC Resolution approved successfully!',
+          loading: 'Approving BAC Resolution and locking signatory snapshot...',
+          success: 'BAC Resolution approved and signatory snapshot locked!',
           error: (err) =>
-            err instanceof Error
-              ? err.message
-              : 'Failed to approve BAC Resolution.',
+            extractApiErrorMessage(err, 'Failed to approve BAC Resolution.'),
         },
       )
       setApproveOpen(false)
@@ -203,7 +236,7 @@ export function DetailsPanel({
   const resolution = responseData?.data
 
   const handleGenerateDocument = async () => {
-    const bacResolutionId = resolution?.bacResolutions?.[0]?.id
+    const bacResolutionId = activeResolution?.id ?? resolution?.bacResolutions?.[0]?.id
     if (!bacResolutionId) {
       toast.error('No BAC Resolution found for this project')
       return
@@ -225,7 +258,9 @@ export function DetailsPanel({
       })
 
       const blob = downloadResponse.blob
-      const resNum = resolution?.bacResolutions?.[0]?.resolutionNumber
+      const resNum =
+        activeResolution?.resolutionNumber ??
+        resolution?.bacResolutions?.[0]?.resolutionNumber
       const filename = resNum
         ? `BAC_Resolution_${resNum}.pdf`
         : `BAC_Resolution_${bacResolutionId}.pdf`
@@ -312,6 +347,11 @@ export function DetailsPanel({
     statusLower === 'for-approval' ||
     statusLower === 'submitted' ||
     statusLower === 'submit'
+  const isEditable = isBacCommitteeEditableStatus(
+    selectedProject.status,
+    activeResolution?.signatoriesLockedAtUtc,
+  )
+  const canApproveActiveResolution = canApproveBacResolution(activeResolution)
 
   const officeName = selectedProject.appItem?.Office?.name
 
@@ -451,7 +491,7 @@ export function DetailsPanel({
                 </Button>
               )}
 
-              {onEdit && (
+              {onEdit && isEditable && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -520,7 +560,7 @@ export function DetailsPanel({
                 )}
 
               {(role === 'bac-chairperson' || role === 'all') &&
-                isForApproval && (
+                canApproveActiveResolution && (
                   <Button
                     size="sm"
                     onClick={() => setApproveOpen(true)}
@@ -768,6 +808,42 @@ export function DetailsPanel({
               </CardContent>
             </Card>
           </div>
+
+          {/* Multi-Resolution Selector (when project has more than one BAC Resolution) */}
+          {projectResolutions.length > 1 && (
+            <div className="rounded-xl border border-default-200 bg-white p-3 flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-muted-foreground mr-1">
+                Project Resolutions ({projectResolutions.length}):
+              </span>
+              {projectResolutions.map((res) => {
+                const isSelected = res.id === activeResolution?.id
+                const isLocked = Boolean(
+                  res.signatoriesLockedAtUtc ||
+                    (res.status || '').toLowerCase() === 'approved',
+                )
+                return (
+                  <Button
+                    key={res.id}
+                    type="button"
+                    size="sm"
+                    variant={isSelected ? 'default' : 'outline'}
+                    onClick={() => setSelectedResolutionId(res.id)}
+                    className="h-7 text-xs gap-1.5"
+                  >
+                    {isLocked && <Lock className="h-3 w-3" />}
+                    <span>{res.resolutionNumber || res.id.slice(0, 8)}</span>
+                    <span className="opacity-80 text-[10px]">({res.status})</span>
+                  </Button>
+                )
+              })}
+            </div>
+          )}
+
+          {/* Live Signatory Preview / Immutable Approved Snapshot */}
+          <BacResolutionSignatoriesCard
+            resolutionId={activeResolution?.id}
+            resolutionNumber={activeResolution?.resolutionNumber || resolutionNumber}
+          />
         </TabsContent>
 
         {/* TAB 2: PROCUREMENT SOURCE */}
@@ -1192,45 +1268,10 @@ export function DetailsPanel({
             </Card>
           )}
 
-          <Card className="border border-default-200 shadow-sm">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <Users className="h-4 w-4 text-primary" />
-                Bids and Awards Committee Signatories
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                <div className="p-3.5 rounded-xl bg-default-50 border border-default-200">
-                  <p className="font-bold text-default-900 text-xs">
-                    BAC CHAIRPERSON
-                  </p>
-                  <p className="text-muted-foreground text-[11px]">
-                    Chairperson, BAC
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-default-50 border border-default-200">
-                  <p className="font-bold text-default-900 text-xs">
-                    BAC VICE-CHAIRPERSON
-                  </p>
-                  <p className="text-muted-foreground text-[11px]">
-                    Vice-Chairperson, BAC
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-default-50 border border-default-200">
-                  <p className="font-bold text-default-900 text-xs">
-                    {endUserRep}
-                  </p>
-                  <p className="text-muted-foreground text-[11px]">
-                    End-user Representative
-                    {officeName ? ` (${officeName})` : ''}
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+          <BacResolutionSignatoriesCard
+            resolutionId={activeResolution?.id}
+            resolutionNumber={activeResolution?.resolutionNumber || resolutionNumber}
+          />
         </TabsContent>
 
         {/* TAB 4: LINKED PRS & SCHED */}
@@ -1356,7 +1397,10 @@ export function DetailsPanel({
           <ApproveBacResolutionDialog
             open={approveOpen}
             onOpenChange={setApproveOpen}
-            bacResolutionId={selectedId}
+            bacResolutionId={activeResolution?.id || ''}
+            resolutionNumber={activeResolution?.resolutionNumber || resolutionNumber}
+            signatoriesPreview={signatoriesPreview}
+            isSubmitting={isApproving}
             onApprove={handleApprove}
           />
           <ReturnBacResolutionDialog

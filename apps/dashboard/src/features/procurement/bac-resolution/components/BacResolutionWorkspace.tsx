@@ -31,17 +31,16 @@ import {
   createMutationHookFromTemplate,
   useQueryClient,
 } from 'erpez-shared-lib'
-import { useSubmitBacResolution } from '../handlers/hooks'
+import {
+  useSubmitBacResolution,
+  useUpdateBacResolution,
+} from '../handlers/hooks'
 import { deleteBacResolutionRequest } from '../handlers/deleteBacResolutionRequest'
-import { updateBacResolutionRequest } from '../handlers/updateBacResolutionRequest'
 import { toast } from 'sonner'
 import { CreateBacResolutionPayload } from '../handlers'
 
 const useDeleteBacResolution = createMutationHookFromTemplate(
   deleteBacResolutionRequest,
-)
-const useUpdateBacResolution = createMutationHookFromTemplate(
-  updateBacResolutionRequest,
 )
 
 interface BacResolutionWorkspaceProps {
@@ -213,7 +212,8 @@ export function BacResolutionWorkspace({
               void queryClient.invalidateQueries({
                 predicate: (query) =>
                   typeof query.queryKey[0] === 'string' &&
-                  query.queryKey[0].startsWith('/bac/projects'),
+                  (query.queryKey[0].startsWith('/bac/projects') ||
+                    query.queryKey[0].startsWith('/api/bac/resolutions')),
               })
             },
           },
@@ -251,7 +251,8 @@ export function BacResolutionWorkspace({
               void queryClient.invalidateQueries({
                 predicate: (query) =>
                   typeof query.queryKey[0] === 'string' &&
-                  query.queryKey[0].startsWith('/bac/projects'),
+                  (query.queryKey[0].startsWith('/bac/projects') ||
+                    query.queryKey[0].startsWith('/api/bac/resolutions')),
               })
             },
           },

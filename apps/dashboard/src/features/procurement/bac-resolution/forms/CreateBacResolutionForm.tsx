@@ -87,6 +87,8 @@ import {
   ResolutionClausePickerModal,
   normalizeClauseType,
 } from '../dialogs/ResolutionClausePickerModal'
+import { BacCommitteeSelectorField } from '../components/BacCommitteeSelectorField'
+import { useActiveBacCommittees } from '../hooks/useActiveBacCommittees'
 
 export const createBacResolutionSchema = z.object({
   appId: z.string().optional(),
@@ -126,6 +128,7 @@ export const createBacResolutionSchema = z.object({
     .min(1, 'At least one RESOLVED clause is required.'),
   endUserRepresentativeId: z.string().optional(),
   techRepresentativeId: z.string().optional(),
+  bacCommitteeId: z.string().optional(),
 })
 
 export type CreateBacResolutionFormValues = z.infer<
@@ -179,6 +182,8 @@ export const CreateBacResolutionForm = forwardRef<
 
     const [isSubmitting, setIsSubmitting] = useState(false)
     const [submitError, setSubmitError] = useState<string | null>(null)
+    const [committeeError, setCommitteeError] = useState<string | null>(null)
+    const { isMultiCommittee } = useActiveBacCommittees()
 
     const [selectedSourceType, setSelectedSourceType] =
       useState<ProcurementSourceType | null>(null)
@@ -516,10 +521,21 @@ export const CreateBacResolutionForm = forwardRef<
         endUserRepresentativeId:
           initialValues?.endUserRepresentativeId || undefined,
         techRepresentativeId: initialValues?.techRepresentativeId || undefined,
+        bacCommitteeId: initialValues?.bacCommitteeId || undefined,
       },
       onSubmit: async ({ value }) => {
         setIsSubmitting(true)
         setSubmitError(null)
+        setCommitteeError(null)
+
+        if (isMultiCommittee && !value.bacCommitteeId) {
+          const msg =
+            'Multiple active BAC committees exist. Please select the responsible BAC committee.'
+          setCommitteeError(msg)
+          setIsSubmitting(false)
+          toast.error(msg)
+          return
+        }
 
         const currentWhereas = whereasClausesRef.current
         const currentNowTherefore = nowThereforeClausesRef.current
@@ -593,6 +609,7 @@ export const CreateBacResolutionForm = forwardRef<
             })),
             endUserRepresentativeId: value.endUserRepresentativeId,
             techRepresentativeId: value.techRepresentativeId,
+            bacCommitteeId: value.bacCommitteeId || undefined,
           }
 
           await onSubmit(payload)
@@ -1251,6 +1268,22 @@ export const CreateBacResolutionForm = forwardRef<
                 </form.Field>
               </div>
             </div>
+
+            {/* Responsible BAC Committee Section */}
+            <form.Field name="bacCommitteeId">
+              {(field) => (
+                <BacCommitteeSelectorField
+                  id="create-bac-committee-id"
+                  value={field.state.value}
+                  onChange={(committeeId) => {
+                    setCommitteeError(null)
+                    field.handleChange(committeeId)
+                  }}
+                  disabled={isLoading || isSubmitting}
+                  error={committeeError}
+                />
+              )}
+            </form.Field>
 
             {/* Representatives Section */}
             <div className="rounded-lg border border-default-200 bg-white p-4 space-y-4 shadow-xs">

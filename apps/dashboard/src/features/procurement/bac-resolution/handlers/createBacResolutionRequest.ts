@@ -29,6 +29,7 @@ export type CreateBacResolutionPayload = {
   resolvedClauses?: { resolutionClauseId: string; order: number }[]
   endUserRepresentativeId?: string
   techRepresentativeId?: string
+  bacCommitteeId?: string | null
 }
 
 const endpoint = '/bac/projects'

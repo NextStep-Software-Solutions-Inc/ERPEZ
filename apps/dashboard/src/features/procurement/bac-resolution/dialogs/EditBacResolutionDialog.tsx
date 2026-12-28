@@ -120,6 +120,7 @@ export function EditBacResolutionDialog({
     resolvedClauses: resolvedClauses.length > 0 ? resolvedClauses : undefined,
     endUserRepresentativeId: fullProject.endUserRepresentativeId || fullProject.endUserRepresentative?.id || undefined,
     techRepresentativeId: fullProject.techRepresentativeId || fullProject.techRepresentative?.id || undefined,
+    bacCommitteeId: resDetail?.bacCommitteeId || fullProject.bacCommitteeId || undefined,
   }
 
   return (

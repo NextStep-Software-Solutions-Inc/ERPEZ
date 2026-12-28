@@ -4,7 +4,9 @@ import {
   createQueryHookFromTemplate,
 } from 'erpez-shared-lib'
 import { approveBacResolutionRequest } from './approveBacResolutionRequest'
+import { approveSpecificBacResolutionRequest } from './approveSpecificBacResolutionRequest'
 import { createBacResolutionRequest } from './createBacResolutionRequest'
+import { getBacResolutionSignatoriesPreviewRequest } from './getBacResolutionSignatoriesPreviewRequest'
 import { createWhereasClauseTemplateRequest } from './createWhereasClauseTemplateRequest'
 import { deleteWhereasClauseTemplateRequest } from './deleteWhereasClauseTemplateRequest'
 import { getBacResolutionRequest } from './getBacResolutionRequest'
@@ -53,7 +55,8 @@ function makeMutationWithRefresh<TData, TVariables>(
       void queryClient.invalidateQueries({
         predicate: (query) =>
           typeof query.queryKey[0] === 'string' &&
-          query.queryKey[0].startsWith('/bac/projects'),
+          (query.queryKey[0].startsWith('/bac/projects') ||
+            query.queryKey[0].startsWith('/api/bac/resolutions')),
       })
     }
 
@@ -124,6 +127,10 @@ export const useBacResolutions = createQueryHookFromTemplate(
 
 export const useBacResolution = createQueryHookFromTemplate(
   getBacResolutionRequest,
+)
+
+export const useBacResolutionSignatoriesPreview = createQueryHookFromTemplate(
+  getBacResolutionSignatoriesPreviewRequest,
 )
 
 
@@ -201,6 +208,13 @@ const useApproveBacResolutionBase = createMutationHookFromTemplate(
 )
 export const useApproveBacResolution = makeMutationWithRefresh(
   useApproveBacResolutionBase,
+)
+
+const useApproveSpecificBacResolutionBase = createMutationHookFromTemplate(
+  approveSpecificBacResolutionRequest,
+)
+export const useApproveSpecificBacResolution = makeMutationWithRefresh(
+  useApproveSpecificBacResolutionBase,
 )
 
 const useReturnBacResolutionBase = createMutationHookFromTemplate(

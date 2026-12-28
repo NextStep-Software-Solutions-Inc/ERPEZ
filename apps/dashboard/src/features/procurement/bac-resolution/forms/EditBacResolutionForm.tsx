@@ -58,6 +58,11 @@ import {
   normalizeClauseType,
 } from '../dialogs/ResolutionClausePickerModal'
 import { UserPickerCombobox } from './CreateBacResolutionForm'
+import { BacCommitteeSelectorField } from '../components/BacCommitteeSelectorField'
+import {
+  isBacCommitteeEditableStatus,
+  useActiveBacCommittees,
+} from '../hooks/useActiveBacCommittees'
 
 const useResolutionClauses = createQueryHookFromTemplate(
   getResolutionClausesRequest,
@@ -73,6 +78,7 @@ export const editBacResolutionSchema = z.object({
   resolvedLocation: z.string().optional(),
   endUserRepresentativeId: z.string().optional(),
   techRepresentativeId: z.string().optional(),
+  bacCommitteeId: z.string().optional(),
 })
 
 export type EditBacResolutionFormValues = z.infer<
@@ -110,6 +116,20 @@ export const EditBacResolutionForm = forwardRef<
   ) => {
     const [isSubmitting, setIsSubmitting] = useState(false)
     const [submitError, setSubmitError] = useState<string | null>(null)
+    const [committeeError, setCommitteeError] = useState<string | null>(null)
+    const { isMultiCommittee } = useActiveBacCommittees()
+
+    const primaryResolution = projectDetails?.bacResolutions?.[0]
+    const isCommitteeEditable = isBacCommitteeEditableStatus(
+      projectDetails?.status ?? primaryResolution?.status,
+      primaryResolution?.signatoriesLockedAtUtc,
+    )
+    const committeeLockedReason = isCommitteeEditable
+      ? null
+      : primaryResolution?.signatoriesLockedAtUtc ||
+          (projectDetails?.status || '').toLowerCase() === 'approved'
+        ? 'Committee assignment is permanently locked because this BAC Resolution has been approved.'
+        : 'Committee assignment is locked while the BAC Resolution is Submitted. Return it to Draft/Returned to change committees.'
 
     // Clause state:
     const [whereasClauses, setWhereasClauses] = useState<
@@ -321,10 +341,21 @@ export const EditBacResolutionForm = forwardRef<
         endUserRepresentativeId:
           initialValues?.endUserRepresentativeId || undefined,
         techRepresentativeId: initialValues?.techRepresentativeId || undefined,
+        bacCommitteeId: initialValues?.bacCommitteeId || undefined,
       },
       onSubmit: async ({ value }) => {
         setIsSubmitting(true)
         setSubmitError(null)
+        setCommitteeError(null)
+
+        if (isCommitteeEditable && isMultiCommittee && !value.bacCommitteeId) {
+          const msg =
+            'Multiple active BAC committees exist. Please select the responsible BAC committee.'
+          setCommitteeError(msg)
+          setIsSubmitting(false)
+          toast.error(msg)
+          return
+        }
 
         const currentWhereas = whereasClausesRef.current
         const currentNowTherefore = nowThereforeClausesRef.current
@@ -372,6 +403,9 @@ export const EditBacResolutionForm = forwardRef<
             })),
             endUserRepresentativeId: value.endUserRepresentativeId,
             techRepresentativeId: value.techRepresentativeId,
+            bacCommitteeId: isCommitteeEditable
+              ? value.bacCommitteeId || undefined
+              : initialValues?.bacCommitteeId || undefined,
           }
 
           await onSubmit(payload)
@@ -721,6 +755,23 @@ export const EditBacResolutionForm = forwardRef<
             </form.Field>
           </div>
         </div>
+
+        {/* Responsible BAC Committee Section */}
+        <form.Field name="bacCommitteeId">
+          {(field) => (
+            <BacCommitteeSelectorField
+              id="edit-bac-committee-id"
+              value={field.state.value}
+              onChange={(committeeId) => {
+                setCommitteeError(null)
+                field.handleChange(committeeId)
+              }}
+              disabled={isLoading || isSubmitting || !isCommitteeEditable}
+              lockedReason={committeeLockedReason}
+              error={committeeError}
+            />
+          )}
+        </form.Field>
 
         {/* Representatives Section */}
         <div className="rounded-lg border border-default-200 bg-white p-4 space-y-4 shadow-xs">

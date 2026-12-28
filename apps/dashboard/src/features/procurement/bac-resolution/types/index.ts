@@ -189,6 +189,7 @@ export type BacProject = {
   whereasClauses?: WhereasClauses[]
   endUserRepresentativeId?: string
   techRepresentativeId?: string
+  bacCommitteeId?: string | null
   createdBy?: string
   createdAt?: string
   updatedAt?: string
@@ -231,6 +232,9 @@ export type BacResolution = {
   dateResolved: string
   resolvedLocation?: string
   status: string
+  bacCommitteeId?: string | null
+  signatoriesLockedAtUtc?: string | null
+  signatoriesLockedBy?: string | null
   whereasClauses: BacResolutionWhereasClause[]
   clauseLinks?: BacResolutionClauseLink[]
   biddingActivitySchedules: {}[]
@@ -266,6 +270,53 @@ export type ApproveBacResolutionPayload = {
   attachmentFileId?: string
   signedDocument?: File
   bacResolutionId?: string
+  resolutionId?: string
+}
+
+export type BacResolutionSignatorySourceMode =
+  | 'Snapshot'
+  | 'Appointments'
+  | 'LegacyFallback'
+  | 0
+  | 1
+  | 2
+
+export type BacResolutionSignatoryEntry = {
+  appointmentId?: string | null
+  fullName: string
+  position: string
+  roleLabel: string
+  appointmentRole: string
+  order: number
+}
+
+export type BacResolutionSignatorySnapshot = {
+  schemaVersion: number
+  sourceMode: BacResolutionSignatorySourceMode
+  committeeId?: string | null
+  committeeCode?: string | null
+  committeeName?: string | null
+  resolvedAsOfDate: string
+  endUserRepName: string
+  endUserRepPosition: string
+  techRepName: string
+  techRepPosition: string
+  bacMembers: BacResolutionSignatoryEntry[]
+  headOfAgencyName: string
+  headOfAgencyTitle: string
+  lockedAtUtc?: string | null
+  lockedBy?: string | null
+}
+
+export type ResolvedBacResolutionSignatories = {
+  snapshot: BacResolutionSignatorySnapshot
+  warnings: string[]
+  blockingErrors: string[]
+  isValidForFinalization: boolean
+}
+
+export type ApproveSpecificBacResolutionPayload = {
+  remarks?: string | null
 }
 
 

@@ -1,5 +1,7 @@
 export * from './hooks'
 export * from './approveBacResolutionRequest'
+export * from './approveSpecificBacResolutionRequest'
+export * from './getBacResolutionSignatoriesPreviewRequest'
 export * from './createBacResolutionRequest'
 export * from './deleteBacResolutionRequest'
 export * from './generateBacResolutionDocumentRequest'

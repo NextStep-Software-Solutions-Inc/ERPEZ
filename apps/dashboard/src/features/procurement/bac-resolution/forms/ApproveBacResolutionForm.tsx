@@ -1,20 +1,18 @@
 import { useEffect } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { z } from 'zod'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import FieldInfo from '@/components/FieldInfo'
-// discard confirmation handled by dialog wrapper
 
 export const approveBacResolutionSchema = z.object({
-  signedDocument: z.instanceof(File, {
-    message: 'Signed BAC Resolution PDF is required.',
-  }),
+  remarks: z.string().max(1000, 'Remarks must not exceed 1,000 characters.').optional(),
 })
 
-export type ApproveBacResolutionFormValues = z.infer<
-  typeof approveBacResolutionSchema
->
+export type ApproveBacResolutionFormValues = {
+  remarks?: string
+  signedDocument?: File
+}
 
 interface ApproveBacResolutionFormProps {
   bacResolutionId: string
@@ -23,7 +21,6 @@ interface ApproveBacResolutionFormProps {
   onDirtyChange?: (isDirty: boolean) => void
   formId?: string
 }
-
 
 export function ApproveBacResolutionForm({
   bacResolutionId,
@@ -34,83 +31,66 @@ export function ApproveBacResolutionForm({
 }: ApproveBacResolutionFormProps) {
   const form = useForm({
     defaultValues: {
-      signedDocument: null as File | null,
+      remarks: '',
     },
     validators: {
       onSubmit: ({ value }) => {
         const result = approveBacResolutionSchema.safeParse(value)
-        if (result.success) {
-          return undefined
-        }
-
+        if (result.success) return undefined
         return {
           fields: {
-            signedDocument:
-              result.error.issues[0]?.message ??
-              'Signed BAC Resolution PDF is required.',
+            remarks: result.error.issues[0]?.message ?? 'Invalid remarks.',
           },
         }
       },
     },
     onSubmit: async ({ value }) => {
-      if (!value.signedDocument) {
-        throw new Error('Signed BAC Resolution PDF is required.')
-      }
-
       await onSubmit({
-        signedDocument: value.signedDocument,
+        remarks: value.remarks?.trim() || undefined,
       })
       onDirtyChange?.(false)
     },
   })
-
 
   useEffect(() => {
     onDirtyChange?.(form.state.isDirty)
   }, [form.state.isDirty, onDirtyChange])
 
   return (
-    <>
-      <form
-        id={formId}
-        onSubmit={(event) => {
-          event.preventDefault()
-          event.stopPropagation()
-          form.handleSubmit()
-        }}
-        className="space-y-5"
-      >
-        <form.Field name="signedDocument">
-          {(field) => (
-            <div className="grid gap-2">
-              <Label htmlFor={field.name}>Signed BAC Resolution PDF</Label>
-              <Input
-                id={field.name}
-                type="file"
-                accept="application/pdf"
-                onBlur={field.handleBlur}
-                onChange={(event) => {
-                  field.handleChange(event.target.files?.[0] ?? null)
-                }}
-                disabled={isLoading}
-              />
-              <p className="text-xs text-muted-foreground">
-                Upload the physically signed and scanned PDF before approving.
-              </p>
-              {field.state.value && (
-                <p className="text-sm text-muted-foreground">
-                  Selected file: {field.state.value.name}
-                </p>
-              )}
-              {field.state.meta.errors.length > 0 && (
-                <div className="text-sm text-destructive">
-                  <FieldInfo field={field} />
-                </div>
-              )}
-            </div>
-          )}
-        </form.Field>
-      </form>
-    </>
+    <form
+      id={formId}
+      data-resolution-id={bacResolutionId}
+      onSubmit={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        void form.handleSubmit()
+      }}
+      className="space-y-4"
+    >
+      <form.Field name="remarks">
+        {(field) => (
+          <div className="grid gap-2">
+            <Label htmlFor={field.name}>Approval Remarks (Optional)</Label>
+            <Textarea
+              id={field.name}
+              value={field.state.value}
+              onBlur={field.handleBlur}
+              onChange={(event) => field.handleChange(event.target.value)}
+              placeholder="Enter optional approval remarks for the audit log..."
+              rows={3}
+              disabled={isLoading}
+            />
+            <p className="text-xs text-muted-foreground">
+              Approving this BAC Resolution will atomically freeze the resolved BAC signatories into an immutable snapshot.
+            </p>
+            {field.state.meta.errors.length > 0 && (
+              <div className="text-sm text-destructive">
+                <FieldInfo field={field} />
+              </div>
+            )}
+          </div>
+        )}
+      </form.Field>
+    </form>
   )
 }

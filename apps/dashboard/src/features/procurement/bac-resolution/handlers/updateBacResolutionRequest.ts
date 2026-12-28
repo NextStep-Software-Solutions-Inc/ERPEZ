@@ -19,6 +19,7 @@ export type UpdateBacProjectPayload = {
   appendAppItemIds?: string[]
   endUserRepresentativeId?: string
   techRepresentativeId?: string
+  bacCommitteeId?: string | null
 }
 
 
