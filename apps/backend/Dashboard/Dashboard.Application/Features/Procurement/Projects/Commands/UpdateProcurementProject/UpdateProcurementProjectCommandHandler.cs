@@ -4,15 +4,22 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ERPEZ.Application.Features.Procurement.Projects.Commands.CreateProcurementProject;
+using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Entities.Procurement;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
+using ERPEZ.Shared.Interfaces;
 using MediatR;
 
 namespace ERPEZ.Application.Features.Procurement.Projects.Commands.UpdateProcurementProject;
 
-public class UpdateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
+public class UpdateProcurementProjectCommandHandler(
+    IUnitOfWork unitOfWork,
+    IBacResolutionSignatoryResolver? signatoryResolver = null,
+    ITenantContextService? tenantContextService = null,
+    ERPEZ.Application.Interfaces.ICurrentUserService? currentUserService = null)
     : IRequestHandler<UpdateProcurementProjectCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(UpdateProcurementProjectCommand request, CancellationToken cancellationToken)
@@ -25,9 +32,48 @@ public class UpdateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
             return ApiResponse<Unit>.Fail("Procurement project not found.");
         }
 
-        if (!string.Equals(project.Status, nameof(StatusEnum.Draft), System.StringComparison.OrdinalIgnoreCase))
+        var isDraft = string.Equals(project.Status, nameof(StatusEnum.Draft), StringComparison.OrdinalIgnoreCase);
+        var isReturned = string.Equals(project.Status, nameof(StatusEnum.Returned), StringComparison.OrdinalIgnoreCase);
+        if (!isDraft && !isReturned)
         {
-            return ApiResponse<Unit>.Fail("Only procurement projects in 'Draft' status can be updated.");
+            return ApiResponse<Unit>.Fail("Only procurement projects in 'Draft' or 'Returned' status can be updated.");
+        }
+
+        var priorCommitteeId = project.BACCommitteeId;
+        if (request.UpdateRequest.BACCommitteeId.HasValue && request.UpdateRequest.BACCommitteeId != priorCommitteeId)
+        {
+            var hasSubmittedResolution = project.BACResolutions.Any(r =>
+                !r.IsDeleted && string.Equals(r.Status, nameof(StatusEnum.Submitted), StringComparison.OrdinalIgnoreCase));
+            if (hasSubmittedResolution)
+            {
+                return ApiResponse<Unit>.Fail("Cannot change BAC Committee while a resolution is in 'Submitted' status.");
+            }
+
+            if (signatoryResolver != null)
+            {
+                var tenantId = tenantContextService?.TenantId ?? project.TenantId;
+                await signatoryResolver.ValidateCommitteeSelectionAsync(
+                    tenantId, request.UpdateRequest.BACCommitteeId.Value, cancellationToken);
+            }
+
+            project.BACCommitteeId = request.UpdateRequest.BACCommitteeId.Value;
+
+            if (isReturned)
+            {
+                Guid? actorId = Guid.TryParse(currentUserService?.UserId, out var parsedActor) ? parsedActor : null;
+                var actorName = currentUserService?.Name ?? currentUserService?.Username ?? "BAC User";
+                var actorRole = currentUserService?.Roles?.FirstOrDefault() ?? "BAC";
+                await unitOfWork.ProcurementProjectApprovalEventRepository.AddAsync(new ProcurementProjectApprovalEvent
+                {
+                    ProcurementProjectId = project.Id,
+                    Action = "CommitteeReassigned",
+                    ActorId = actorId,
+                    ActorName = actorName,
+                    Role = actorRole,
+                    Remarks = $"BAC Committee changed from '{priorCommitteeId?.ToString() ?? "None"}' to '{project.BACCommitteeId}' during Returned status.",
+                    Timestamp = DateTime.UtcNow
+                }, cancellationToken);
+            }
         }
 
         if (request.UpdateRequest.Title != null)
@@ -111,17 +157,22 @@ public class UpdateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
 
         if (resolution != null)
         {
-            // Update in-place preserving ID, CreatedAt, CreatedBy, and child foreign keys
-            if (request.UpdateRequest.ResolutionType != null)
-                resolution.ResolutionType = request.UpdateRequest.ResolutionType;
-            if (request.UpdateRequest.ResolutionNumber != null)
-                resolution.ResolutionNumber = request.UpdateRequest.ResolutionNumber;
-            if (request.UpdateRequest.DateResolved.HasValue)
-                resolution.DateResolved = request.UpdateRequest.DateResolved.Value.Kind == DateTimeKind.Unspecified
-                    ? DateTime.SpecifyKind(request.UpdateRequest.DateResolved.Value, DateTimeKind.Utc)
-                    : request.UpdateRequest.DateResolved.Value.ToUniversalTime();
-            if (request.UpdateRequest.ResolvedLocation != null)
-                resolution.ResolvedLocation = request.UpdateRequest.ResolvedLocation;
+            // Never overwrite an approved or signatory-locked resolution.
+            if (!resolution.IsSignatoriesLocked && !string.Equals(resolution.Status, nameof(StatusEnum.Approved), StringComparison.OrdinalIgnoreCase))
+            {
+                if (request.UpdateRequest.ResolutionType != null)
+                    resolution.ResolutionType = request.UpdateRequest.ResolutionType;
+                if (request.UpdateRequest.ResolutionNumber != null)
+                    resolution.ResolutionNumber = request.UpdateRequest.ResolutionNumber;
+                if (request.UpdateRequest.DateResolved.HasValue)
+                    resolution.DateResolved = request.UpdateRequest.DateResolved.Value.Kind == DateTimeKind.Unspecified
+                        ? DateTime.SpecifyKind(request.UpdateRequest.DateResolved.Value, DateTimeKind.Utc)
+                        : request.UpdateRequest.DateResolved.Value.ToUniversalTime();
+                if (request.UpdateRequest.ResolvedLocation != null)
+                    resolution.ResolvedLocation = request.UpdateRequest.ResolvedLocation;
+                if (request.UpdateRequest.BACCommitteeId.HasValue)
+                    resolution.BACCommitteeId = request.UpdateRequest.BACCommitteeId.Value;
+            }
         }
         else if (!string.IsNullOrWhiteSpace(request.UpdateRequest.ResolutionNumber) || !string.IsNullOrWhiteSpace(request.UpdateRequest.ResolutionType))
         {
@@ -137,7 +188,8 @@ public class UpdateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
                         : request.UpdateRequest.DateResolved.Value.ToUniversalTime())
                     : DateTime.UtcNow,
                 ResolvedLocation = request.UpdateRequest.ResolvedLocation,
-                Status = "Draft"
+                Status = "Draft",
+                BACCommitteeId = project.BACCommitteeId
             };
             project.BACResolutions.Add(resolution);
         }

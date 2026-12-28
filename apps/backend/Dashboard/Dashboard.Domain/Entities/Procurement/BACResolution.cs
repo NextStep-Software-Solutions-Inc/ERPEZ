@@ -34,9 +34,31 @@ public class BACResolution : TenantScopedEntity
     [Sieve(CanFilter = true, CanSort = true)]
     public Guid? BiddingAwardRecommendationId { get; set; }
 
+    /// <summary>
+    /// Specific BAC Committee responsible for this resolution (defaults from ProcurementProject.BACCommitteeId).
+    /// Frozen on Submitted and permanently immutable on Approved.
+    /// </summary>
+    [Sieve(CanFilter = true, CanSort = true)]
+    public Guid? BACCommitteeId { get; set; }
+
+    /// <summary>
+    /// Versioned JSON snapshot of the resolved signatories frozen atomically upon formal BAC Resolution approval.
+    /// </summary>
+    public string? SignatoriesSnapshotJson { get; set; }
+
+    /// <summary>UTC timestamp when the immutable signatory snapshot was locked on approval.</summary>
+    public DateTime? SignatoriesLockedAtUtc { get; set; }
+
+    /// <summary>Actor who authorized approval and froze the signatory snapshot.</summary>
+    public string? SignatoriesLockedBy { get; set; }
+
+    public bool IsSignatoriesLocked =>
+        SignatoriesLockedAtUtc.HasValue && !string.IsNullOrWhiteSpace(SignatoriesSnapshotJson);
+
     // Navigation properties
     public virtual ProcurementProject ProcurementProject { get; set; } = null!;
     public virtual BiddingAwardRecommendation? BiddingAwardRecommendation { get; set; }
+    public virtual BACCommittee? BACCommittee { get; set; }
     public virtual ICollection<BACResolutionWhereasClauseItem> WhereasClauseItems { get; set; } = new List<BACResolutionWhereasClauseItem>();
     public virtual ICollection<BACResolutionClauseLink> ClauseLinks { get; set; } = new List<BACResolutionClauseLink>();
 }

@@ -19,4 +19,5 @@ public record UpdateProcurementProjectRequest
     public List<Guid>? AppendAppItemIds { get; init; }
     public Guid? EndUserRepresentativeId { get; init; }
     public Guid? TechRepresentativeId { get; init; }
+    public Guid? BACCommitteeId { get; init; }
 }

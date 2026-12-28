@@ -13,4 +13,5 @@ public record ApproveProcurementProjectCommand : IRequest<ApiResponse<Unit>>
 public record ApproveProcurementProjectRequest
 {
     public Guid AttachmentFileId { get; init; }
+    public Guid? ResolutionId { get; init; }
 }

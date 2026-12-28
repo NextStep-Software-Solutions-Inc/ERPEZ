@@ -87,6 +87,8 @@ public class BacResolutionDataDto : ERPEZ.Application.Common.Interfaces.IAgencyL
     public List<BacMemberDto> BacMembers { get; set; } = new();
     public string HeadOfAgencyName { get; set; } = string.Empty;
     public string HeadOfAgencyTitle { get; set; } = string.Empty;
+    public string? CommitteeCode { get; set; }
+    public string? CommitteeName { get; set; }
     public List<BacResolutionGroupDto> ItemGroups { get; set; } = new();
 }
 
@@ -94,7 +96,8 @@ public class GenerateBacResolutionDocumentCommandHandler(
     IUnitOfWork unitOfWork,
     IDocumentRendererService rendererService,
     IDocumentStorageService storageService,
-    IConfiguration configuration)
+    IConfiguration configuration,
+    IBacResolutionSignatoryResolver? signatoryResolver = null)
     : IRequestHandler<GenerateBacResolutionDocumentCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(
@@ -441,39 +444,83 @@ public class GenerateBacResolutionDocumentCommandHandler(
             }
         }
 
-        // Hydrate active BAC Members
-        var bacMemberEntities = await ERPEZ.Application.Common.Helpers.DocumentSignatoryResolver
-            .ResolveActiveBacMembersAsync(unitOfWork, cancellationToken);
-        var bacMembers = bacMemberEntities
-            .OrderBy(m => m.Order)
-            .Select(m => new BacMemberDto
+        // Hydrate BAC Signatories (B0.6: locked snapshot -> historical BACAppointments -> legacy-only fallback)
+        List<BacMemberDto> bacMembers;
+        string headOfAgencyName;
+        string headOfAgencyTitle;
+        string? committeeCode = null;
+        string? committeeName = null;
+        var endUserRepPosition = "Provisional Member, End-user Rep";
+        var techRepPosition = "Provisional Member, Tech Rep";
+
+        if (signatoryResolver != null)
+        {
+            var resolved = await signatoryResolver.ResolveAsync(
+                project, fullResolution, officeId != Guid.Empty ? officeId : null, null, cancellationToken);
+
+            var isApprovedResolution = string.Equals(fullResolution.Status, nameof(StatusEnum.Approved), StringComparison.OrdinalIgnoreCase);
+            if (isApprovedResolution && !resolved.IsValidForFinalization)
             {
-                FullName = m.FullName,
-                Position = m.Position,
-                Role = m.Role,
-                Order = m.Order
-            })
-            .ToList();
+                throw new ConflictException(string.Join(" ", resolved.BlockingErrors));
+            }
 
-        var latestApprovedEvent = project.ApprovalEvents?
-            .Where(e => !e.IsDeleted &&
-                        (string.Equals(e.Action, "Approved", StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(e.Action, "Approve", StringComparison.OrdinalIgnoreCase)))
-            .OrderByDescending(e => e.Timestamp)
-            .FirstOrDefault();
+            var snapshot = resolved.Snapshot;
+            committeeCode = snapshot.CommitteeCode;
+            committeeName = snapshot.CommitteeName;
+            endUserRepName = snapshot.EndUserRepName;
+            if (!string.IsNullOrWhiteSpace(snapshot.EndUserRepPosition))
+                endUserRepPosition = snapshot.EndUserRepPosition;
+            techRepName = snapshot.TechRepName;
+            if (!string.IsNullOrWhiteSpace(snapshot.TechRepPosition))
+                techRepPosition = snapshot.TechRepPosition;
+            headOfAgencyName = snapshot.HeadOfAgencyName;
+            headOfAgencyTitle = snapshot.HeadOfAgencyTitle;
+            bacMembers = snapshot.BacMembers
+                .OrderBy(m => m.Order)
+                .Select(m => new BacMemberDto
+                {
+                    FullName = m.FullName,
+                    Position = m.Position,
+                    Role = !string.IsNullOrWhiteSpace(m.RoleLabel) ? m.RoleLabel : m.AppointmentRole,
+                    Order = m.Order
+                })
+                .ToList();
+        }
+        else
+        {
+            var bacMemberEntities = await ERPEZ.Application.Common.Helpers.DocumentSignatoryResolver
+                .ResolveActiveBacMembersAsync(unitOfWork, cancellationToken);
+            bacMembers = bacMemberEntities
+                .OrderBy(m => m.Order)
+                .Select(m => new BacMemberDto
+                {
+                    FullName = m.FullName,
+                    Position = m.Position,
+                    Role = m.Role,
+                    Order = m.Order
+                })
+                .ToList();
 
-        var wf = await DocumentSignatoryResolver
-            .ResolveWorkflowApproversAsync(unitOfWork, officeId != Guid.Empty ? officeId : null, null, null, cancellationToken);
+            var latestApprovedEvent = project.ApprovalEvents?
+                .Where(e => !e.IsDeleted &&
+                            (string.Equals(e.Action, "Approved", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(e.Action, "Approve", StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(e => e.Timestamp)
+                .FirstOrDefault();
 
-        var headOfAgencyName = !string.IsNullOrWhiteSpace(latestApprovedEvent?.ActorName)
-            ? latestApprovedEvent.ActorName
-            : (!string.IsNullOrWhiteSpace(wf.FinalApprover?.FullName)
-                ? wf.FinalApprover.FullName
-                : (configuration["BacDocument:HeadOfAgencyName"] ?? string.Empty));
+            var wf = await DocumentSignatoryResolver
+                .ResolveWorkflowApproversAsync(unitOfWork, officeId != Guid.Empty ? officeId : null, null, null, cancellationToken);
 
-        var headOfAgencyTitle = !string.IsNullOrWhiteSpace(wf.FinalApprover?.PositionTitle)
-            ? wf.FinalApprover.PositionTitle
-            : (configuration["BacDocument:HeadOfAgencyTitle"] ?? "HEAD OF THE PROCURING ENTITY");
+            headOfAgencyName = !string.IsNullOrWhiteSpace(latestApprovedEvent?.ActorName)
+                ? latestApprovedEvent.ActorName
+                : (!string.IsNullOrWhiteSpace(wf.FinalApprover?.FullName)
+                    ? wf.FinalApprover.FullName
+                    : (configuration["BacDocument:HeadOfAgencyName"] ?? string.Empty));
+
+            headOfAgencyTitle = !string.IsNullOrWhiteSpace(wf.FinalApprover?.PositionTitle)
+                ? wf.FinalApprover.PositionTitle
+                : (configuration["BacDocument:HeadOfAgencyTitle"] ?? "HEAD OF THE PROCURING ENTITY");
+        }
 
         var dataDto = new BacResolutionDataDto
         {
@@ -492,12 +539,14 @@ public class GenerateBacResolutionDocumentCommandHandler(
             SourceOfFund = sourceOfFund,
             ABC = project.ABC,
             EndUserRepName = endUserRepName,
-            EndUserRepPosition = "Provisional Member, End-user Rep",
+            EndUserRepPosition = endUserRepPosition,
             TechRepName = techRepName,
-            TechRepPosition = "Provisional Member, Tech Rep",
+            TechRepPosition = techRepPosition,
             BacMembers = bacMembers,
             HeadOfAgencyName = headOfAgencyName,
             HeadOfAgencyTitle = headOfAgencyTitle,
+            CommitteeCode = committeeCode,
+            CommitteeName = committeeName,
             ItemGroups = itemGroups
         };
 

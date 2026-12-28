@@ -35,6 +35,7 @@ public record ProcurementProjectResponse
     public string? ResolutionNumber { get; init; }
     public DateTime? DateResolved { get; init; }
     public string? ResolvedLocation { get; init; }
+    public Guid? BACCommitteeId { get; init; }
     public DateTime CreatedAt { get; init; }
     public string CreatedBy { get; init; } = string.Empty;
     public DateTime? UpdatedAt { get; init; }
@@ -155,6 +156,7 @@ public record ProcurementProjectResponse
         ResolutionNumber = c.BACResolutions.Select(r => r.ResolutionNumber).FirstOrDefault(),
         DateResolved = c.BACResolutions.Select(r => (DateTime?)r.DateResolved).FirstOrDefault(),
         ResolvedLocation = c.BACResolutions.Select(r => r.ResolvedLocation).FirstOrDefault(),
+        BACCommitteeId = c.BACCommitteeId,
         CreatedAt = c.CreatedAt,
         CreatedBy = c.CreatedBy,
         UpdatedAt = c.UpdatedAt,
@@ -366,6 +368,9 @@ public record ProcurementProjectDetailResponse : ProcurementProjectResponse
             ResolvedLocation = r.ResolvedLocation,
             Status = r.Status,
             BiddingAwardRecommendationId = r.BiddingAwardRecommendationId,
+            BACCommitteeId = r.BACCommitteeId,
+            SignatoriesLockedAtUtc = r.SignatoriesLockedAtUtc,
+            SignatoriesLockedBy = r.SignatoriesLockedBy,
             WhereasClauses = r.WhereasClauseItems != null
                 ? r.WhereasClauseItems
                     .OrderBy(item => item.Order)

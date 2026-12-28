@@ -13,8 +13,12 @@ using QuestPDF.Infrastructure;
 
 namespace ERPEZ.Infrastructure.Services.Renderers.Pdf;
 
-internal sealed class BacResolutionPdfRenderer : BasePdfRenderer, IDocumentRenderer<BacResolutionDataDto>
+public sealed class BacResolutionPdfRenderer : BasePdfRenderer, IDocumentRenderer<BacResolutionDataDto>
 {
+    // B0.6 Safeguard D: Isolated BAC signatory block heading pending agency legal/template confirmation.
+    // Do not change this legal label until the agency's approved resolution template is formally confirmed.
+    public static string BacSignatoryBlockHeading => "Approved by:";
+
     public DocumentType DocumentType => DocumentType.BacResolution;
     public ExportFormat Format => ExportFormat.Pdf;
 
@@ -40,7 +44,9 @@ internal sealed class BacResolutionPdfRenderer : BasePdfRenderer, IDocumentRende
                         request.ProcuringEntityName,
                         request.ProcuringEntityAddress,
                         logoBytes,
-                        officeName: null,
+                        officeName: !string.IsNullOrWhiteSpace(request.CommitteeName)
+                            ? $"OFFICE OF THE {request.CommitteeName.Trim().ToUpper()}"
+                            : null,
                         documentTitle: $"BAC Resolution No. {request.ResolutionNumber}",
                         titleFontSize: 11f,
                         alignment: request.LetterheadAlignment);
@@ -376,7 +382,7 @@ internal sealed class BacResolutionPdfRenderer : BasePdfRenderer, IDocumentRende
                     });
 
                     // 6. Signatories Block
-                    col.Item().Text("Approved by:").Bold();
+                    col.Item().Text(BacSignatoryBlockHeading).Bold();
 
                     // Signatories pairing (2 columns)
                     var signatories = BuildSignatoryPairs(request);
@@ -430,17 +436,15 @@ internal sealed class BacResolutionPdfRenderer : BasePdfRenderer, IDocumentRende
 
                         slip.Item().PaddingTop(24).AlignCenter().Column(head =>
                         {
-                            var headName = !string.IsNullOrWhiteSpace(request.HeadOfAgencyName) &&
-                                           !request.HeadOfAgencyName.Contains("CULTURA", StringComparison.OrdinalIgnoreCase)
-                                ? request.HeadOfAgencyName.ToUpper()
+                            var headName = !string.IsNullOrWhiteSpace(request.HeadOfAgencyName)
+                                ? request.HeadOfAgencyName.Trim().ToUpper()
                                 : string.Empty;
 
                             head.Item().MinWidth(220).BorderBottom(1).BorderColor(Colors.Black).PaddingBottom(2).AlignCenter()
                                 .Text(headName).Bold().FontSize(10);
 
-                            var title = !string.IsNullOrWhiteSpace(request.HeadOfAgencyTitle) &&
-                                        !request.HeadOfAgencyTitle.Contains("USTP", StringComparison.OrdinalIgnoreCase)
-                                ? request.HeadOfAgencyTitle.ToUpper()
+                            var title = !string.IsNullOrWhiteSpace(request.HeadOfAgencyTitle)
+                                ? request.HeadOfAgencyTitle.Trim().ToUpper()
                                 : "HEAD OF THE PROCURING ENTITY";
 
                             head.Item().PaddingTop(3).AlignCenter().Text(title).FontSize(8);
@@ -468,13 +472,14 @@ internal sealed class BacResolutionPdfRenderer : BasePdfRenderer, IDocumentRende
         public string Position { get; set; } = string.Empty;
     }
 
-    private static string FormatRole(string role)
+    public static string FormatRole(string role)
     {
         if (string.IsNullOrWhiteSpace(role)) return "BAC REGULAR MEMBER";
+
+        // B0.6 Safeguard D: Preserve committee identifiers such as "BAC I" and "BAC V".
         if (role.StartsWith("BAC", StringComparison.OrdinalIgnoreCase))
         {
-            var clean = System.Text.RegularExpressions.Regex.Replace(role, @"^BAC\s+(?:[IVXLCDM]+\s+)?", "BAC ", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            return clean.Trim().ToUpper();
+            return role.Trim().ToUpper();
         }
 
         var spacedRole = System.Text.RegularExpressions.Regex.Replace(role, "(?<!^)([A-Z])", " $1").Trim().ToUpper();

@@ -3,17 +3,22 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Entities.Planning;
 using ERPEZ.Domain.Entities.Procurement;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
+using ERPEZ.Shared.Interfaces;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
 namespace ERPEZ.Application.Features.Procurement.Projects.Commands.CreateProcurementProject;
 
-public class CreateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
+public class CreateProcurementProjectCommandHandler(
+    IUnitOfWork unitOfWork,
+    IBacResolutionSignatoryResolver? signatoryResolver = null,
+    ITenantContextService? tenantContextService = null)
     : IRequestHandler<CreateProcurementProjectCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(CreateProcurementProjectCommand request, CancellationToken cancellationToken)
@@ -262,6 +267,13 @@ public class CreateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
                 : (!string.IsNullOrWhiteSpace(consolidatedPr.Description) ? consolidatedPr.Description : projectTitle);
         }
 
+        if (request.BACCommitteeId.HasValue && signatoryResolver != null)
+        {
+            var resolvedTenantId = tenantContextService?.TenantId ?? Guid.Empty;
+            await signatoryResolver.ValidateCommitteeSelectionAsync(
+                resolvedTenantId, request.BACCommitteeId.Value, cancellationToken);
+        }
+
         var project = new ProcurementProject
         {
             Id = Guid.CreateVersion7(),
@@ -273,7 +285,8 @@ public class CreateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
             ProcurementModeId = procurementModeId,
             Status = "Draft",
             EndUserRepresentativeId = request.EndUserRepresentativeId,
-            TechRepresentativeId = request.TechRepresentativeId
+            TechRepresentativeId = request.TechRepresentativeId,
+            BACCommitteeId = request.BACCommitteeId
         };
 
         if (request.SourceType == ProcurementProjectSourceType.APPItem && appItems.Count > 0)
@@ -296,7 +309,8 @@ public class CreateProcurementProjectCommandHandler(IUnitOfWork unitOfWork)
                 ? DateTime.SpecifyKind(request.DateResolved, DateTimeKind.Utc)
                 : request.DateResolved.ToUniversalTime(),
             ResolvedLocation = request.ResolvedLocation,
-            Status = "Draft"
+            Status = "Draft",
+            BACCommitteeId = request.BACCommitteeId
         };
 
         // Legacy Whereas clauses

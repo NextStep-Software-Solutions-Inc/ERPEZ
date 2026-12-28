@@ -31,6 +31,9 @@ public static class DependencyInjection
         // Register shared RFQ document context resolver (DRY: shared between generate and notice handlers)
         builder.Services.AddScoped<IRFQDocumentContextService, RFQDocumentContextService>();
 
+        // Register B0.6 BAC Resolution signatory resolver & snapshot finalization service
+        builder.Services.AddScoped<IBacResolutionSignatoryResolver, ERPEZ.Application.Features.Procurement.BACResolutions.Services.BacResolutionSignatoryResolver>();
+
         // Register KPI Assignment behavior validator
         builder.Services.AddScoped<IKPIAssignmentBehaviorValidator, KPIAssignmentBehaviorValidator>();
         builder.Services.AddScoped<IOPCRItemTargetValidator, OPCRItemTargetValidator>();

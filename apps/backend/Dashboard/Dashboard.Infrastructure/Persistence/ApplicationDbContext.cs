@@ -2535,6 +2535,22 @@ public class ApplicationDbContext : DbContext
             e.HasIndex(r => new { r.TenantId, r.ResolutionNumber })
                 .IsUnique()
                 .HasFilter("\"IsDeleted\" = false");
+
+            // B0.6: Tenant-safe composite FK to BACCommittee + immutable signatory snapshot columns
+            e.HasOne(r => r.BACCommittee)
+                .WithMany()
+                .HasForeignKey(r => new { r.BACCommitteeId, r.TenantId })
+                .HasPrincipalKey(c => new { c.Id, c.TenantId })
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasIndex(r => new { r.TenantId, r.BACCommitteeId })
+                .HasDatabaseName("IX_BACResolutions_Tenant_BACCommitteeId");
+
+            e.Property(r => r.SignatoriesSnapshotJson)
+                .HasColumnType("jsonb");
+
+            e.Property(r => r.SignatoriesLockedBy)
+                .HasMaxLength(200);
         });
 
         modelBuilder.Entity<BiddingActivitySchedule>(e =>
@@ -3240,6 +3256,16 @@ public class ApplicationDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(p => p.TechRepresentativeId)
                 .OnDelete(DeleteBehavior.SetNull);
+
+            // B0.6: Tenant-safe composite FK to responsible BACCommittee
+            e.HasOne(p => p.BACCommittee)
+                .WithMany()
+                .HasForeignKey(p => new { p.BACCommitteeId, p.TenantId })
+                .HasPrincipalKey(c => new { c.Id, c.TenantId })
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasIndex(p => new { p.TenantId, p.BACCommitteeId })
+                .HasDatabaseName("IX_ProcurementProjects_Tenant_BACCommitteeId");
         });
 
         modelBuilder.Entity<PurchaseRequest>(e =>

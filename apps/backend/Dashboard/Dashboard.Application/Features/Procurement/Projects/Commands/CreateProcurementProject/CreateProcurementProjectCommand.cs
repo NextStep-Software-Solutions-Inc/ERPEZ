@@ -26,6 +26,7 @@ public record CreateProcurementProjectCommand : IRequest<ApiResponse<Guid>>
     public List<ResolutionClauseItemInputDto>? ResolvedClauses { get; init; }
     public Guid? EndUserRepresentativeId { get; init; }
     public Guid? TechRepresentativeId { get; init; }
+    public Guid? BACCommitteeId { get; init; }
 }
 
 public record WhereasClauseItemInputDto(Guid WhereasClauseId, int Order)

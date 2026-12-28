@@ -15,6 +15,9 @@ public record BACResolutionResponse
     public string Status { get; init; } = string.Empty;
     public string? WhereasClause { get; set; }
     public Guid? BiddingAwardRecommendationId { get; init; }
+    public Guid? BACCommitteeId { get; init; }
+    public DateTime? SignatoriesLockedAtUtc { get; init; }
+    public string? SignatoriesLockedBy { get; init; }
     public List<BACResolutionWhereasClauseItemResponse> WhereasClauses { get; init; } = [];
     public List<BACResolutionClauseLinkResponse> ClauseLinks { get; init; } = [];
 

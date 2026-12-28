@@ -119,6 +119,63 @@ public class BACAppointment : TenantScopedEntity
         return true;
     }
 
+    /// <summary>
+    /// Evaluates whether this appointment was historically effective on <paramref name="asOfDate"/>,
+    /// accounting for appointments that were active on that date and subsequently expired,
+    /// were superseded (Replaced), or were revoked after <paramref name="asOfDate"/>.
+    /// Does not modify current-day <see cref="IsEffectiveOn"/> semantics.
+    /// </summary>
+    public bool WasHistoricallyEffectiveOn(DateOnly asOfDate)
+    {
+        if (IsDeleted || Status == BACAppointmentStatus.Draft)
+            return false;
+
+        // A Draft appointment that was revoked or replaced before ever being activated was never effective.
+        if (Status is BACAppointmentStatus.Replaced or BACAppointmentStatus.Revoked && !ActivatedAtUtc.HasValue)
+            return false;
+
+        if (asOfDate < EffectiveFrom)
+            return false;
+
+        if (IsDateExpiredOn(asOfDate))
+            return false;
+
+        if (Status == BACAppointmentStatus.Replaced)
+        {
+            if (!SupersededAtUtc.HasValue)
+                return false;
+
+            if (DateOnly.FromDateTime(SupersededAtUtc.Value) <= asOfDate)
+                return false;
+        }
+
+        if (Status == BACAppointmentStatus.Revoked)
+        {
+            if (!RevokedAtUtc.HasValue)
+                return false;
+
+            if (DateOnly.FromDateTime(RevokedAtUtc.Value) <= asOfDate)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Returns true if this appointment was superseded on the exact calendar date <paramref name="asOfDate"/>
+    /// after having been activated and within its effective window (used to detect same-day supersession ambiguity).
+    /// </summary>
+    public bool WasSupersededOnExactDate(DateOnly asOfDate)
+    {
+        if (IsDeleted || Status != BACAppointmentStatus.Replaced || !ActivatedAtUtc.HasValue || !SupersededAtUtc.HasValue)
+            return false;
+
+        if (asOfDate < EffectiveFrom || IsDateExpiredOn(asOfDate))
+            return false;
+
+        return DateOnly.FromDateTime(SupersededAtUtc.Value) == asOfDate;
+    }
+
     public void Activate(string? actor)
     {
         if (Status != BACAppointmentStatus.Draft)

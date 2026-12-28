@@ -18,7 +18,8 @@ public class ApproveProcurementProjectCommandHandler(
     IUnitOfWork unitOfWork,
     IFileStorageService fileStorageService,
     ICurrentUserService currentUserService,
-    IFileRegistryService? fileRegistryService = null)
+    IFileRegistryService? fileRegistryService = null,
+    IBacResolutionSignatoryResolver? signatoryResolver = null)
     : IRequestHandler<ApproveProcurementProjectCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(ApproveProcurementProjectCommand request, CancellationToken cancellationToken)
@@ -31,6 +32,46 @@ public class ApproveProcurementProjectCommandHandler(
 
         if (project.Status == nameof(StatusEnum.Approved))
             return ApiResponse<Unit>.Fail("Procurement project is already approved.");
+
+        var resolutions = await unitOfWork.BACResolutionRepository.ToListAsync(
+            unitOfWork.BACResolutionRepository.Query(r => r.ProcurementProjectId == project.Id && !r.IsDeleted),
+            cancellationToken);
+
+        // B0.6.1-H1: Strict resolution approval isolation.
+        // Only Submitted and unlocked resolutions may be considered; Draft/Returned are never auto-approved;
+        // multiple Submitted resolutions fail closed unless ResolutionId is explicitly specified.
+        BACResolution? targetResolution = null;
+        if (request.Request.ResolutionId.HasValue)
+        {
+            targetResolution = resolutions.FirstOrDefault(r => r.Id == request.Request.ResolutionId.Value);
+            if (targetResolution == null)
+                return ApiResponse<Unit>.Fail("Target BAC Resolution was not found on this procurement project.");
+            if (targetResolution.IsSignatoriesLocked || string.Equals(targetResolution.Status, nameof(StatusEnum.Approved), StringComparison.OrdinalIgnoreCase))
+                return ApiResponse<Unit>.Fail("Target BAC Resolution is already approved and locked.");
+            if (!string.Equals(targetResolution.Status, nameof(StatusEnum.Submitted), StringComparison.OrdinalIgnoreCase))
+                return ApiResponse<Unit>.Fail($"Target BAC Resolution must be in 'Submitted' status before approval (current status: '{targetResolution.Status}').");
+        }
+        else
+        {
+            var submittedResolutions = resolutions
+                .Where(r => !r.IsSignatoriesLocked && string.Equals(r.Status, nameof(StatusEnum.Submitted), StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            if (submittedResolutions.Count > 1)
+            {
+                return ApiResponse<Unit>.Fail(
+                    "Multiple Submitted BAC Resolutions exist on this project. Specify ResolutionId or use POST /api/bac/resolutions/{resolutionId}/approve.");
+            }
+
+            targetResolution = submittedResolutions.SingleOrDefault();
+        }
+
+        // B0.6.1-M1: Fail closed if a resolution is being approved without IBacResolutionSignatoryResolver.
+        if (targetResolution != null && signatoryResolver == null)
+        {
+            throw new InvalidOperationException(
+                "IBacResolutionSignatoryResolver is required to finalize and lock BAC Resolution signatories on approval.");
+        }
 
         // Promote the temp file to permanent storage
         try
@@ -69,19 +110,22 @@ public class ApproveProcurementProjectCommandHandler(
             Timestamp = DateTime.UtcNow
         };
 
-        unitOfWork.ProcurementProjectRepository.Update(project);
-
-        var resolutions = await unitOfWork.BACResolutionRepository.ToListAsync(
-            unitOfWork.BACResolutionRepository.Query(r => r.ProcurementProjectId == project.Id),
-            cancellationToken);
-        foreach (var res in resolutions)
+        // Safeguard C: Atomic approval + signatory snapshot locking for the single targeted Submitted resolution (if any).
+        await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
-            res.Status = nameof(StatusEnum.Approved);
-            unitOfWork.BACResolutionRepository.Update(res);
-        }
+            if (targetResolution != null)
+            {
+                await signatoryResolver!.FinalizeAndLockSignatoriesAsync(
+                    project, targetResolution, officeId: null, actor: actorName, explicitApproverName: actorName, cancellationToken: cancellationToken);
 
-        await unitOfWork.ProcurementProjectApprovalEventRepository.AddAsync(approvalEvent, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+                targetResolution.Status = nameof(StatusEnum.Approved);
+                unitOfWork.BACResolutionRepository.Update(targetResolution);
+            }
+
+            unitOfWork.ProcurementProjectRepository.Update(project);
+            await unitOfWork.ProcurementProjectApprovalEventRepository.AddAsync(approvalEvent, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
 
         return ApiResponse<Unit>.Success(Unit.Value, "Procurement project approved successfully.");
     }

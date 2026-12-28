@@ -51,6 +51,13 @@ public class ProcurementProject : TenantScopedEntity
     public Guid? EndUserRepresentativeId { get; set; }
     public Guid? TechRepresentativeId { get; set; }
     public Guid? ApprovalAttachmentFileId { get; set; }
+
+    /// <summary>
+    /// Default responsible BAC Committee (CommitteeType == BAC) for this procurement project.
+    /// Nullable for backward compatibility with pre-B0.6 projects and legacy-only tenants.
+    /// </summary>
+    [Sieve(CanFilter = true, CanSort = true)]
+    public Guid? BACCommitteeId { get; set; }
     // Navigation properties
     public virtual ConsolidatedPR? ConsolidatedPR { get; set; }
     public virtual APPItem? APPItem { get; set; }
@@ -70,4 +77,5 @@ public class ProcurementProject : TenantScopedEntity
     public virtual List<ProcurementProjectApprovalEvent> ApprovalEvents { get; set; } = [];
     public virtual ERPEZ.Domain.Entities.Planning.User? EndUserRepresentative { get; set; }
     public virtual ERPEZ.Domain.Entities.Planning.User? TechRepresentative { get; set; }
+    public virtual BACCommittee? BACCommittee { get; set; }
 }

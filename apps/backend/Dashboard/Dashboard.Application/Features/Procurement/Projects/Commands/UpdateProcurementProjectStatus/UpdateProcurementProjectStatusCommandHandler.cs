@@ -1,6 +1,9 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -9,7 +12,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERPEZ.Application.Features.Procurement.Projects.Commands.UpdateProcurementProjectStatus;
 
-public class UpdateProcurementProjectStatusCommandHandler(IUnitOfWork unitOfWork)
+public class UpdateProcurementProjectStatusCommandHandler(
+    IUnitOfWork unitOfWork,
+    IBacResolutionSignatoryResolver? signatoryResolver = null,
+    ICurrentUserService? currentUserService = null)
     : IRequestHandler<UpdateProcurementProjectStatusCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(UpdateProcurementProjectStatusCommand request, CancellationToken cancellationToken)
@@ -72,17 +78,88 @@ public class UpdateProcurementProjectStatusCommandHandler(IUnitOfWork unitOfWork
             }
         }
 
-        project.Status = newStatusEnum.ToString();
+        var actorName = currentUserService?.Name ?? currentUserService?.Username ?? "BAC Approver";
+        var activeResolutions = resolutions.Where(r => !r.IsDeleted).ToList();
 
-        unitOfWork.ProcurementProjectRepository.Update(project);
-
-        foreach (var res in resolutions)
+        // B0.6.1-H1 & M1: Strict resolution targeting on Approved; never auto-approve Draft/Returned or multiple Submitted.
+        if (newStatusEnum == StatusEnum.Approved)
         {
-            res.Status = newStatusEnum.ToString();
-            unitOfWork.BACResolutionRepository.Update(res);
+            ERPEZ.Domain.Entities.Procurement.BACResolution? targetResolution = null;
+            if (request.StatusRequest.ResolutionId.HasValue)
+            {
+                targetResolution = activeResolutions.FirstOrDefault(r => r.Id == request.StatusRequest.ResolutionId.Value);
+                if (targetResolution == null)
+                    return ApiResponse<Unit>.Fail("Target BAC Resolution was not found on this procurement project.");
+                if (targetResolution.IsSignatoriesLocked || string.Equals(targetResolution.Status, nameof(StatusEnum.Approved), StringComparison.OrdinalIgnoreCase))
+                    return ApiResponse<Unit>.Fail("Target BAC Resolution is already approved and locked.");
+                if (!string.Equals(targetResolution.Status, nameof(StatusEnum.Submitted), StringComparison.OrdinalIgnoreCase))
+                    return ApiResponse<Unit>.Fail($"Target BAC Resolution must be in 'Submitted' status before approval (current status: '{targetResolution.Status}').");
+            }
+            else
+            {
+                var submittedResolutions = activeResolutions
+                    .Where(r => !r.IsSignatoriesLocked && string.Equals(r.Status, nameof(StatusEnum.Submitted), StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                if (submittedResolutions.Count > 1)
+                {
+                    return ApiResponse<Unit>.Fail(
+                        "Multiple Submitted BAC Resolutions exist on this project. Specify ResolutionId or use POST /api/bac/resolutions/{resolutionId}/approve.");
+                }
+
+                targetResolution = submittedResolutions.SingleOrDefault();
+            }
+
+            if (targetResolution != null && signatoryResolver == null)
+            {
+                throw new InvalidOperationException(
+                    "IBacResolutionSignatoryResolver is required to finalize and lock BAC Resolution signatories on approval.");
+            }
+
+            await unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                project.Status = newStatusEnum.ToString();
+                unitOfWork.ProcurementProjectRepository.Update(project);
+
+                if (targetResolution != null)
+                {
+                    await signatoryResolver!.FinalizeAndLockSignatoriesAsync(
+                        project, targetResolution, officeId: null, actor: actorName, explicitApproverName: actorName, cancellationToken: cancellationToken);
+
+                    targetResolution.Status = nameof(StatusEnum.Approved);
+                    unitOfWork.BACResolutionRepository.Update(targetResolution);
+                }
+
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            }, cancellationToken);
+
+            return ApiResponse<Unit>.Success(Unit.Value, $"Procurement project status updated to {newStatusEnum} successfully.");
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Non-Approved transitions (Draft, Submitted, Returned): never mutate already Approved/locked resolutions.
+        var mutableResolutions = activeResolutions
+            .Where(r => !r.IsSignatoriesLocked && !string.Equals(r.Status, nameof(StatusEnum.Approved), StringComparison.OrdinalIgnoreCase))
+            .Where(r => !request.StatusRequest.ResolutionId.HasValue || r.Id == request.StatusRequest.ResolutionId.Value)
+            .ToList();
+
+        await unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            project.Status = newStatusEnum.ToString();
+            unitOfWork.ProcurementProjectRepository.Update(project);
+
+            foreach (var res in mutableResolutions)
+            {
+                if (newStatusEnum == StatusEnum.Submitted && signatoryResolver != null)
+                {
+                    await signatoryResolver.FreezeCommitteeOnSubmissionAsync(project, res, cancellationToken);
+                }
+
+                res.Status = newStatusEnum.ToString();
+                unitOfWork.BACResolutionRepository.Update(res);
+            }
+
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
 
         return ApiResponse<Unit>.Success(Unit.Value, $"Procurement project status updated to {newStatusEnum} successfully.");
     }
