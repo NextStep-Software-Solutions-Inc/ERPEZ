@@ -192,24 +192,27 @@ export function SupersedeAppointmentDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Supersede Official Appointment</DialogTitle>
-          <DialogDescription>
-            Supersession marks the prior appointment as <strong>Replaced</strong> and creates a
-            linked replacement record in the same committee, preserving full history.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent className="p-0 gap-0 overflow-hidden bg-white sm:max-w-2xl">
+        <form onSubmit={handleSubmit}>
+          <DialogHeader className="p-6 bg-gradient-to-r from-primary/10 to-primary/5 border-b border-default-200">
+            <DialogTitle className="text-lg font-extrabold text-default-900">
+              Supersede Official Appointment
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Supersession marks the prior appointment as <strong>Replaced</strong> and creates a
+              linked replacement record in the same committee, preserving full history.
+            </DialogDescription>
+          </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {formError && (
-            <div
-              role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
-            >
-              {formError}
-            </div>
-          )}
+          <div className="p-6 space-y-4 max-h-[72vh] overflow-y-auto">
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive"
+              >
+                {formError}
+              </div>
+            )}
 
           <div className="space-y-1.5">
             <Label htmlFor="sup-reason">Supersession Reason *</Label>
@@ -334,12 +337,12 @@ export function SupersedeAppointmentDialog({
             )}
           </div>
 
-          <div className="flex items-center justify-between rounded-md border p-3">
+          <div className="flex items-center justify-between rounded-lg border border-default-200 bg-default-50/60 p-3">
             <div>
-              <Label htmlFor="sup-activate" className="text-sm font-medium">
+              <Label htmlFor="sup-activate" className="text-xs font-semibold">
                 Activate Replacement Immediately
               </Label>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-[11px] text-muted-foreground mt-0.5">
                 Leave unchecked to create the replacement in Draft status.
               </p>
             </div>
@@ -351,8 +354,9 @@ export function SupersedeAppointmentDialog({
               }
             />
           </div>
+          </div>
 
-          <DialogFooter>
+          <DialogFooter className="p-4 bg-default-50 border-t border-default-200 flex items-center justify-end gap-2">
             <Button
               type="button"
               variant="outline"
@@ -361,7 +365,12 @@ export function SupersedeAppointmentDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={supersedeMutation.isPending || uploading}>
+            <Button
+              type="submit"
+              color="primary"
+              className="font-semibold"
+              disabled={supersedeMutation.isPending || uploading}
+            >
               {supersedeMutation.isPending ? 'Superseding...' : 'Confirm Supersession'}
             </Button>
           </DialogFooter>

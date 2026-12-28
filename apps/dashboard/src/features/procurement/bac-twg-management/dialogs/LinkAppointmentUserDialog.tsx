@@ -57,25 +57,29 @@ export function LinkAppointmentUserDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Link ERP User Account</DialogTitle>
-          <DialogDescription>
+      <DialogContent className="p-0 gap-0 overflow-hidden bg-white sm:max-w-md">
+        <DialogHeader className="p-6 bg-gradient-to-r from-primary/10 to-primary/5 border-b border-default-200">
+          <DialogTitle className="text-lg font-extrabold text-default-900">
+            Link ERP User Account
+          </DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground">
             Associate an active ERP user belonging to the current tenant. Official appointment
             identity remains unchanged.
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-3">
+        <div className="p-6 space-y-3">
           {error && (
             <div
               role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+              className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive"
             >
               {error}
             </div>
           )}
           <div className="space-y-1.5">
-            <Label htmlFor="link-user-select">ERP User *</Label>
+            <Label htmlFor="link-user-select" className="text-xs font-semibold">
+              ERP User *
+            </Label>
             {!userDirectoryUnavailable && erpUsers.length > 0 ? (
               <select
                 id="link-user-select"
@@ -102,11 +106,13 @@ export function LinkAppointmentUserDialog({
             )}
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="p-4 bg-default-50 border-t border-default-200 flex items-center justify-end gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button
+            color="primary"
+            className="font-semibold"
             onClick={() => {
               if (!appointmentId) return
               if (!userId.trim()) {

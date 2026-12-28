@@ -243,45 +243,59 @@ export function AppointmentDetailDialog({
           }
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle className="flex flex-wrap items-center gap-2">
+        <DialogContent className="p-0 gap-0 overflow-hidden bg-white sm:max-w-3xl">
+          <DialogHeader className="p-6 bg-gradient-to-r from-primary/10 to-primary/5 border-b border-default-200">
+            <DialogTitle className="text-lg font-extrabold text-default-900 flex flex-wrap items-center gap-2">
               <span>{detail?.officialName || 'Appointment Details'}</span>
               {detail && (
-                <span
-                  className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_BADGE_CLASS[detail.status]}`}
+                <Badge
+                  variant="outline"
+                  className={`text-[10px] font-bold ${STATUS_BADGE_CLASS[detail.status]}`}
                 >
                   {detail.status}
-                </span>
+                </Badge>
               )}
             </DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="text-xs text-muted-foreground">
               {detail
                 ? `${detail.committeeName || 'Committee'} · Order ${detail.appointmentOrderNumber}`
                 : 'Loading appointment record...'}
             </DialogDescription>
           </DialogHeader>
 
-          {detailLoading || !detail ? (
-            <div className="py-8 text-center text-sm text-muted-foreground">
-              Loading appointment details...
-            </div>
-          ) : (
-            <Tabs
-              value={tab}
-              onValueChange={(v) => onTabChange(v as 'overview' | 'history' | 'assignments')}
-            >
-              <TabsList className="grid w-full grid-cols-3">
-                <TabsTrigger value="overview">Overview &amp; Lifecycle</TabsTrigger>
-                <TabsTrigger value="history" className="gap-1.5">
-                  <History className="h-3.5 w-3.5" />
-                  History
-                </TabsTrigger>
-                <TabsTrigger value="assignments" className="gap-1.5">
-                  <FolderPlus className="h-3.5 w-3.5" />
-                  Project Assignments ({detail.projectAssignments.length})
-                </TabsTrigger>
-              </TabsList>
+          <div className="p-6 max-h-[74vh] overflow-y-auto">
+            {detailLoading || !detail ? (
+              <div className="py-12 text-center text-xs text-muted-foreground">
+                Loading appointment details...
+              </div>
+            ) : (
+              <Tabs
+                value={tab}
+                onValueChange={(v) => onTabChange(v as 'overview' | 'history' | 'assignments')}
+                className="space-y-4"
+              >
+                <TabsList className="bg-default-100 p-1 rounded-lg border border-default-200 grid w-full grid-cols-3 h-auto gap-1">
+                  <TabsTrigger
+                    value="overview"
+                    className="py-2 h-auto rounded-md text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-default-900 data-[state=active]:shadow-sm"
+                  >
+                    Overview &amp; Lifecycle
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="history"
+                    className="gap-1.5 py-2 h-auto rounded-md text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-default-900 data-[state=active]:shadow-sm"
+                  >
+                    <History className="h-3.5 w-3.5 text-purple-600" />
+                    History
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="assignments"
+                    className="gap-1.5 py-2 h-auto rounded-md text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-default-900 data-[state=active]:shadow-sm"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5 text-emerald-600" />
+                    Project Assignments ({detail.projectAssignments.length})
+                  </TabsTrigger>
+                </TabsList>
 
               <TabsContent value="overview" className="space-y-4 pt-3">
                 {detailError && (
@@ -637,6 +651,22 @@ export function AppointmentDetailDialog({
               </TabsContent>
             </Tabs>
           )}
+          </div>
+
+          <div className="p-4 bg-default-50 border-t border-default-200 flex items-center justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setDetailError(null)
+                setAssignError(null)
+                onClose()
+              }}
+            >
+              Close
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 

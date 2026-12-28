@@ -199,24 +199,28 @@ export function CreateAppointmentDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Create Official BAC / TWG Appointment</DialogTitle>
-          <DialogDescription>
-            New appointments are saved as <strong>Draft</strong> and must be explicitly activated
-            before they take effect. Official identity is preserved independently of ERP account linkage.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent className="p-0 gap-0 overflow-hidden bg-white sm:max-w-2xl">
+        <form onSubmit={handleSubmit}>
+          <DialogHeader className="p-6 bg-gradient-to-r from-primary/10 to-primary/5 border-b border-default-200">
+            <DialogTitle className="text-lg font-extrabold text-default-900">
+              Create Official BAC / TWG Appointment
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              New appointments are saved as <strong>Draft</strong> and must be explicitly activated
+              before they take effect. Official identity is preserved independently of ERP account
+              linkage.
+            </DialogDescription>
+          </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {formError && (
-            <div
-              role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
-            >
-              {formError}
-            </div>
-          )}
+          <div className="p-6 space-y-4 max-h-[72vh] overflow-y-auto">
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive"
+              >
+                {formError}
+              </div>
+            )}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
@@ -454,8 +458,9 @@ export function CreateAppointmentDialog({
               </div>
             )}
           </div>
+          </div>
 
-          <DialogFooter>
+          <DialogFooter className="p-4 bg-default-50 border-t border-default-200 flex items-center justify-end gap-2">
             <Button
               type="button"
               variant="outline"
@@ -464,7 +469,12 @@ export function CreateAppointmentDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={createMutation.isPending || uploading}>
+            <Button
+              type="submit"
+              color="primary"
+              className="font-semibold"
+              disabled={createMutation.isPending || uploading}
+            >
               {createMutation.isPending ? 'Creating...' : 'Create as Draft'}
             </Button>
           </DialogFooter>
