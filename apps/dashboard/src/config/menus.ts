@@ -1161,6 +1161,12 @@ export const menusConfig = {
         icon: Building2,
         child: [
           {
+            title: 'BAC & TWG Management',
+            href: '/v2/bac-twg-management',
+            icon: Sheild,
+            permission: PERMISSIONS.Procurement.Bac.Manage,
+          },
+          {
             title: 'BAC Resolutions',
             href: '/v2/bac-resolutions',
             icon: Book,
@@ -1552,6 +1558,12 @@ export const menusConfig = {
         title: 'Bids and Awards Committee (BAC)',
         icon: Building2,
         child: [
+          {
+            title: 'BAC & TWG Management',
+            href: '/v2/bac-twg-management',
+            icon: Sheild,
+            permission: PERMISSIONS.Procurement.Bac.Manage,
+          },
           {
             title: 'BAC Resolutions',
             href: '/v2/bac-resolutions',
