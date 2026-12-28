@@ -9094,6 +9094,9 @@ namespace ERPEZ.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("BACCommitteeId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("BiddingAwardRecommendationId")
                         .HasColumnType("uuid");
 
@@ -9130,6 +9133,16 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.Property<string>("ResolvedLocation")
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("SignatoriesLockedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SignatoriesLockedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("SignatoriesSnapshotJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text");
@@ -9152,6 +9165,11 @@ namespace ERPEZ.Infrastructure.Migrations
                         .IsUnique();
 
                     b.HasIndex("ProcurementProjectId");
+
+                    b.HasIndex("BACCommitteeId", "TenantId");
+
+                    b.HasIndex("TenantId", "BACCommitteeId")
+                        .HasDatabaseName("IX_BACResolutions_Tenant_BACCommitteeId");
 
                     b.HasIndex("TenantId", "BiddingAwardRecommendationId")
                         .IsUnique()
@@ -11550,6 +11568,9 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.Property<Guid?>("ApprovalAttachmentFileId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("BACCommitteeId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("ChecklistConfirmed")
                         .HasColumnType("boolean");
 
@@ -11629,6 +11650,11 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.HasIndex("ProcurementModeId");
 
                     b.HasIndex("TechRepresentativeId");
+
+                    b.HasIndex("BACCommitteeId", "TenantId");
+
+                    b.HasIndex("TenantId", "BACCommitteeId")
+                        .HasDatabaseName("IX_ProcurementProjects_Tenant_BACCommitteeId");
 
                     b.HasIndex("TenantId", "ConsolidatedPRId")
                         .IsUnique();
@@ -15311,6 +15337,14 @@ namespace ERPEZ.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("ERPEZ.Domain.Entities.Procurement.BACCommittee", "BACCommittee")
+                        .WithMany()
+                        .HasForeignKey("BACCommitteeId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("BACCommittee");
+
                     b.Navigation("BiddingAwardRecommendation");
 
                     b.Navigation("ProcurementProject");
@@ -15844,7 +15878,15 @@ namespace ERPEZ.Infrastructure.Migrations
                         .HasForeignKey("TechRepresentativeId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("ERPEZ.Domain.Entities.Procurement.BACCommittee", "BACCommittee")
+                        .WithMany()
+                        .HasForeignKey("BACCommitteeId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("APPItem");
+
+                    b.Navigation("BACCommittee");
 
                     b.Navigation("ConsolidatedPR");
 
