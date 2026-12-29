@@ -133,7 +133,7 @@ public sealed class BacResolutionSignatoryResolver(
             ? DateOnly.FromDateTime(resolution.DateResolved)
             : DateOnly.FromDateTime(DateTime.UtcNow);
 
-        // Hydrate explicit provisional representatives (distinct from standing BAC members; never inferred).
+        // Hydrate explicit project-specific representatives (distinct from standing BAC members; never inferred or fabricated).
         var endUserRep = project.EndUserRepresentativeId.HasValue
             ? await unitOfWork.UserRepository.GetByIdAsync(project.EndUserRepresentativeId.Value, cancellationToken)
             : null;
@@ -141,8 +141,18 @@ public sealed class BacResolutionSignatoryResolver(
             ? await unitOfWork.UserRepository.GetByIdAsync(project.TechRepresentativeId.Value, cancellationToken)
             : null;
 
-        var endUserRepName = endUserRep?.FullName ?? project.EndUserRepresentative?.FullName ?? "Provisional Member, End-user Rep";
-        var techRepName = techRep?.FullName ?? project.TechRepresentative?.FullName ?? "Provisional Member, Tech Rep";
+        var endUserRepName = endUserRep?.FullName?.Trim()
+            ?? project.EndUserRepresentative?.FullName?.Trim()
+            ?? string.Empty;
+        var endUserRepPosition = !string.IsNullOrWhiteSpace(endUserRepName)
+            ? "Provisional Member, End-user Rep"
+            : string.Empty;
+        var techRepName = techRep?.FullName?.Trim()
+            ?? project.TechRepresentative?.FullName?.Trim()
+            ?? string.Empty;
+        var techRepPosition = !string.IsNullOrWhiteSpace(techRepName)
+            ? "Provisional Member, Tech Rep"
+            : string.Empty;
 
         // Hydrate HoPE separately via existing approval/workflow authority (never from BACAppointment).
         var (headOfAgencyName, headOfAgencyTitle) = await ResolveHopeAsync(
@@ -168,7 +178,7 @@ public sealed class BacResolutionSignatoryResolver(
                 blockingErrors.Add("Assigned BAC committee was not found in the active tenant.");
                 return new ResolvedBacResolutionSignatories
                 {
-                    Snapshot = BuildEmptySnapshot(BacResolutionSignatorySourceMode.Appointments, null, null, null, asOfDate, endUserRepName, techRepName, headOfAgencyName, headOfAgencyTitle),
+                    Snapshot = BuildEmptySnapshot(BacResolutionSignatorySourceMode.Appointments, null, null, null, asOfDate, endUserRepName, endUserRepPosition, techRepName, techRepPosition, headOfAgencyName, headOfAgencyTitle),
                     Warnings = warnings,
                     BlockingErrors = blockingErrors
                 };
@@ -200,9 +210,9 @@ public sealed class BacResolutionSignatoryResolver(
                     SourceMode = BacResolutionSignatorySourceMode.LegacyFallback,
                     ResolvedAsOfDate = asOfDate,
                     EndUserRepName = endUserRepName,
-                    EndUserRepPosition = "Provisional Member, End-user Rep",
+                    EndUserRepPosition = endUserRepPosition,
                     TechRepName = techRepName,
-                    TechRepPosition = "Provisional Member, Tech Rep",
+                    TechRepPosition = techRepPosition,
                     BacMembers = mappedLegacy,
                     HeadOfAgencyName = headOfAgencyName,
                     HeadOfAgencyTitle = headOfAgencyTitle
@@ -239,7 +249,7 @@ public sealed class BacResolutionSignatoryResolver(
         {
             return new ResolvedBacResolutionSignatories
             {
-                Snapshot = BuildEmptySnapshot(BacResolutionSignatorySourceMode.Appointments, effectiveCommitteeId, null, null, asOfDate, endUserRepName, techRepName, headOfAgencyName, headOfAgencyTitle),
+                Snapshot = BuildEmptySnapshot(BacResolutionSignatorySourceMode.Appointments, effectiveCommitteeId, null, null, asOfDate, endUserRepName, endUserRepPosition, techRepName, techRepPosition, headOfAgencyName, headOfAgencyTitle),
                 Warnings = warnings,
                 BlockingErrors = blockingErrors
             };
@@ -310,9 +320,9 @@ public sealed class BacResolutionSignatoryResolver(
                 CommitteeName = targetCommittee.Name,
                 ResolvedAsOfDate = asOfDate,
                 EndUserRepName = endUserRepName,
-                EndUserRepPosition = "Provisional Member, End-user Rep",
+                EndUserRepPosition = endUserRepPosition,
                 TechRepName = techRepName,
-                TechRepPosition = "Provisional Member, Tech Rep",
+                TechRepPosition = techRepPosition,
                 BacMembers = mappedMembers,
                 HeadOfAgencyName = headOfAgencyName,
                 HeadOfAgencyTitle = headOfAgencyTitle
@@ -394,7 +404,9 @@ public sealed class BacResolutionSignatoryResolver(
         string? committeeName,
         DateOnly asOfDate,
         string endUserRepName,
+        string endUserRepPosition,
         string techRepName,
+        string techRepPosition,
         string headOfAgencyName,
         string headOfAgencyTitle) => new()
     {
@@ -405,9 +417,9 @@ public sealed class BacResolutionSignatoryResolver(
         CommitteeName = committeeName,
         ResolvedAsOfDate = asOfDate,
         EndUserRepName = endUserRepName,
-        EndUserRepPosition = "Provisional Member, End-user Rep",
+        EndUserRepPosition = endUserRepPosition,
         TechRepName = techRepName,
-        TechRepPosition = "Provisional Member, Tech Rep",
+        TechRepPosition = techRepPosition,
         BacMembers = [],
         HeadOfAgencyName = headOfAgencyName,
         HeadOfAgencyTitle = headOfAgencyTitle

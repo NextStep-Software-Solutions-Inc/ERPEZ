@@ -701,4 +701,363 @@ public class PhaseB06BacResolutionSignatoryTests
             permAttr!.Policy.Should().Contain(Permissions.Procurement.bacManage);
         }
     }
+
+    // ── 9. Project-Specific Representatives: Assigned, Partial, Omitted, and Historical Snapshots ──
+
+    [Fact]
+    public async Task Representatives_BothAssigned_PreservedInSnapshotAndPdfBeforeBacMembers()
+    {
+        QuestPDF.Settings.License = LicenseType.Community;
+        var (db, uow, _, tenantId) = CreateContext();
+
+        var committee = new BACCommittee
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            Code = "BAC-I",
+            Name = "Bids and Awards Committee I",
+            CommitteeType = BACCommitteeType.BAC,
+            IsActive = true
+        };
+        var chair = new BACAppointment
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            BACCommitteeId = committee.Id,
+            OfficialName = "ATTY. JONATHAN S. OCHE",
+            OfficialPosition = "BAC I Chairperson",
+            AppointmentRole = BACAppointmentRole.Chairperson,
+            EffectiveFrom = new DateOnly(2026, 1, 1),
+            EffectiveTo = new DateOnly(2026, 12, 31),
+            Status = BACAppointmentStatus.Active,
+            ActivatedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
+        var endUser = new ERPEZ.Domain.Entities.Planning.User
+        {
+            Id = Guid.NewGuid(),
+            FirstName = "Juan",
+            LastName = "Dela Cruz",
+            Email = "juan@test.local"
+        };
+        var techUser = new ERPEZ.Domain.Entities.Planning.User
+        {
+            Id = Guid.NewGuid(),
+            FirstName = "Maria",
+            LastName = "Santos",
+            Email = "maria@test.local"
+        };
+        var project = new ProcurementProject
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            Title = "Both Reps Project",
+            BACCommitteeId = committee.Id,
+            EndUserRepresentativeId = endUser.Id,
+            TechRepresentativeId = techUser.Id,
+            Status = "Submitted"
+        };
+        var resolution = new BACResolution
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            ProcurementProjectId = project.Id,
+            BACCommitteeId = committee.Id,
+            ResolutionNumber = "RES-BOTH-001",
+            DateResolved = new DateTime(2026, 6, 15, 0, 0, 0, DateTimeKind.Utc),
+            Status = "Submitted"
+        };
+
+        db.BACCommittees.Add(committee);
+        db.BACAppointments.Add(chair);
+        db.Users.AddRange(endUser, techUser);
+        db.ProcurementProjects.Add(project);
+        db.BACResolutions.Add(resolution);
+        await db.SaveChangesAsync();
+
+        var resolver = CreateResolver(uow);
+        var resolved = await resolver.ResolveAsync(project, resolution);
+
+        resolved.Snapshot.EndUserRepName.Should().Be("Juan Dela Cruz");
+        resolved.Snapshot.EndUserRepPosition.Should().Be("Provisional Member, End-user Rep");
+        resolved.Snapshot.TechRepName.Should().Be("Maria Santos");
+        resolved.Snapshot.TechRepPosition.Should().Be("Provisional Member, Tech Rep");
+        resolved.Snapshot.BacMembers.Should().ContainSingle(m => m.FullName == "ATTY. JONATHAN S. OCHE");
+
+        var dto = new BacResolutionDataDto
+        {
+            ResolutionNumber = resolution.ResolutionNumber,
+            OfficeName = "IT Office",
+            EndUserRepName = resolved.Snapshot.EndUserRepName,
+            EndUserRepPosition = resolved.Snapshot.EndUserRepPosition,
+            TechRepName = resolved.Snapshot.TechRepName,
+            TechRepPosition = resolved.Snapshot.TechRepPosition,
+            BacMembers = [new BacMemberDto { FullName = "ATTY. JONATHAN S. OCHE", Role = "BAC I Chairperson", Order = 1 }]
+        };
+
+        BacResolutionPdfRenderer.ResolveEndUserDisplay(dto).Should().Be("JUAN DELA CRUZ");
+        var pairs = BacResolutionPdfRenderer.BuildSignatoryPairs(dto);
+        pairs.Select(p => p.Name).Should().Equal("Juan Dela Cruz", "Maria Santos", "ATTY. JONATHAN S. OCHE");
+
+        var pdfBytes = await new BacResolutionPdfRenderer().RenderAsync(dto);
+        pdfBytes.Length.Should().BeGreaterThan(1000);
+    }
+
+    [Fact]
+    public async Task Representatives_OnlyEndUserAssigned_OmitsTechRepFromSnapshotAndPdf()
+    {
+        QuestPDF.Settings.License = LicenseType.Community;
+        var (db, uow, _, tenantId) = CreateContext();
+
+        var committee = new BACCommittee { Id = Guid.NewGuid(), TenantId = tenantId, Code = "BAC-I", Name = "BAC I", CommitteeType = BACCommitteeType.BAC, IsActive = true };
+        var chair = new BACAppointment
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            BACCommitteeId = committee.Id,
+            OfficialName = "ATTY. JONATHAN S. OCHE",
+            AppointmentRole = BACAppointmentRole.Chairperson,
+            EffectiveFrom = new DateOnly(2026, 1, 1),
+            EffectiveTo = new DateOnly(2026, 12, 31),
+            Status = BACAppointmentStatus.Active,
+            ActivatedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
+        var endUser = new ERPEZ.Domain.Entities.Planning.User { Id = Guid.NewGuid(), FirstName = "Juan", LastName = "Dela Cruz", Email = "juan2@test.local" };
+        var project = new ProcurementProject { Id = Guid.NewGuid(), TenantId = tenantId, Title = "EndUser Only", BACCommitteeId = committee.Id, EndUserRepresentativeId = endUser.Id, TechRepresentativeId = null, Status = "Submitted" };
+        var resolution = new BACResolution { Id = Guid.NewGuid(), TenantId = tenantId, ProcurementProjectId = project.Id, BACCommitteeId = committee.Id, ResolutionNumber = "RES-EU-001", DateResolved = new DateTime(2026, 6, 15, 0, 0, 0, DateTimeKind.Utc), Status = "Submitted" };
+
+        db.BACCommittees.Add(committee);
+        db.BACAppointments.Add(chair);
+        db.Users.Add(endUser);
+        db.ProcurementProjects.Add(project);
+        db.BACResolutions.Add(resolution);
+        await db.SaveChangesAsync();
+
+        var resolved = await CreateResolver(uow).ResolveAsync(project, resolution);
+        resolved.Snapshot.EndUserRepName.Should().Be("Juan Dela Cruz");
+        resolved.Snapshot.EndUserRepPosition.Should().Be("Provisional Member, End-user Rep");
+        resolved.Snapshot.TechRepName.Should().BeEmpty();
+        resolved.Snapshot.TechRepPosition.Should().BeEmpty();
+
+        var dto = new BacResolutionDataDto
+        {
+            ResolutionNumber = resolution.ResolutionNumber,
+            OfficeName = "IT Office",
+            EndUserRepName = resolved.Snapshot.EndUserRepName,
+            EndUserRepPosition = resolved.Snapshot.EndUserRepPosition,
+            TechRepName = resolved.Snapshot.TechRepName,
+            TechRepPosition = resolved.Snapshot.TechRepPosition,
+            BacMembers = [new BacMemberDto { FullName = "ATTY. JONATHAN S. OCHE", Role = "BAC I Chairperson", Order = 1 }]
+        };
+
+        BacResolutionPdfRenderer.ResolveEndUserDisplay(dto).Should().Be("JUAN DELA CRUZ");
+        var pairs = BacResolutionPdfRenderer.BuildSignatoryPairs(dto);
+        pairs.Select(p => p.Name).Should().Equal("Juan Dela Cruz", "ATTY. JONATHAN S. OCHE");
+
+        var pdfBytes = await new BacResolutionPdfRenderer().RenderAsync(dto);
+        pdfBytes.Length.Should().BeGreaterThan(1000);
+    }
+
+    [Fact]
+    public async Task Representatives_OnlyTechAssigned_OmitsEndUserRepAndFallsBackToOfficeName()
+    {
+        QuestPDF.Settings.License = LicenseType.Community;
+        var (db, uow, _, tenantId) = CreateContext();
+
+        var committee = new BACCommittee { Id = Guid.NewGuid(), TenantId = tenantId, Code = "BAC-I", Name = "BAC I", CommitteeType = BACCommitteeType.BAC, IsActive = true };
+        var chair = new BACAppointment
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            BACCommitteeId = committee.Id,
+            OfficialName = "ATTY. JONATHAN S. OCHE",
+            AppointmentRole = BACAppointmentRole.Chairperson,
+            EffectiveFrom = new DateOnly(2026, 1, 1),
+            EffectiveTo = new DateOnly(2026, 12, 31),
+            Status = BACAppointmentStatus.Active,
+            ActivatedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
+        var techUser = new ERPEZ.Domain.Entities.Planning.User { Id = Guid.NewGuid(), FirstName = "Maria", LastName = "Santos", Email = "maria2@test.local" };
+        var project = new ProcurementProject { Id = Guid.NewGuid(), TenantId = tenantId, Title = "Tech Only", BACCommitteeId = committee.Id, EndUserRepresentativeId = null, TechRepresentativeId = techUser.Id, Status = "Submitted" };
+        var resolution = new BACResolution { Id = Guid.NewGuid(), TenantId = tenantId, ProcurementProjectId = project.Id, BACCommitteeId = committee.Id, ResolutionNumber = "RES-TECH-001", DateResolved = new DateTime(2026, 6, 15, 0, 0, 0, DateTimeKind.Utc), Status = "Submitted" };
+
+        db.BACCommittees.Add(committee);
+        db.BACAppointments.Add(chair);
+        db.Users.Add(techUser);
+        db.ProcurementProjects.Add(project);
+        db.BACResolutions.Add(resolution);
+        await db.SaveChangesAsync();
+
+        var resolved = await CreateResolver(uow).ResolveAsync(project, resolution);
+        resolved.Snapshot.EndUserRepName.Should().BeEmpty();
+        resolved.Snapshot.EndUserRepPosition.Should().BeEmpty();
+        resolved.Snapshot.TechRepName.Should().Be("Maria Santos");
+        resolved.Snapshot.TechRepPosition.Should().Be("Provisional Member, Tech Rep");
+
+        var dto = new BacResolutionDataDto
+        {
+            ResolutionNumber = resolution.ResolutionNumber,
+            OfficeName = "Innovation and Technology Solutions Division",
+            EndUserRepName = resolved.Snapshot.EndUserRepName,
+            EndUserRepPosition = resolved.Snapshot.EndUserRepPosition,
+            TechRepName = resolved.Snapshot.TechRepName,
+            TechRepPosition = resolved.Snapshot.TechRepPosition,
+            BacMembers = [new BacMemberDto { FullName = "ATTY. JONATHAN S. OCHE", Role = "BAC I Chairperson", Order = 1 }]
+        };
+
+        BacResolutionPdfRenderer.ResolveEndUserDisplay(dto).Should().Be("INNOVATION AND TECHNOLOGY SOLUTIONS DIVISION");
+        var pairs = BacResolutionPdfRenderer.BuildSignatoryPairs(dto);
+        pairs.Select(p => p.Name).Should().Equal("Maria Santos", "ATTY. JONATHAN S. OCHE");
+
+        var pdfBytes = await new BacResolutionPdfRenderer().RenderAsync(dto);
+        pdfBytes.Length.Should().BeGreaterThan(1000);
+    }
+
+    [Fact]
+    public async Task Representatives_NeitherAssigned_OmitsBothFromSignatoriesAndPreservesBacOrder()
+    {
+        QuestPDF.Settings.License = LicenseType.Community;
+        var (db, uow, _, tenantId) = CreateContext();
+
+        var committee = new BACCommittee { Id = Guid.NewGuid(), TenantId = tenantId, Code = "BAC-I", Name = "BAC I", CommitteeType = BACCommitteeType.BAC, IsActive = true };
+        var member = new BACAppointment
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            BACCommitteeId = committee.Id,
+            OfficialName = "DR. ISMAEL N. TALILI",
+            AppointmentRole = BACAppointmentRole.RegularMember,
+            EffectiveFrom = new DateOnly(2026, 1, 1),
+            EffectiveTo = new DateOnly(2026, 12, 31),
+            Status = BACAppointmentStatus.Active,
+            ActivatedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
+        var viceChair = new BACAppointment
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            BACCommitteeId = committee.Id,
+            OfficialName = "ATTY. NIVRA LYN K. EMPIALES",
+            AppointmentRole = BACAppointmentRole.ViceChairperson,
+            EffectiveFrom = new DateOnly(2026, 1, 1),
+            EffectiveTo = new DateOnly(2026, 12, 31),
+            Status = BACAppointmentStatus.Active,
+            ActivatedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
+        var chair = new BACAppointment
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            BACCommitteeId = committee.Id,
+            OfficialName = "ATTY. JONATHAN S. OCHE",
+            AppointmentRole = BACAppointmentRole.Chairperson,
+            EffectiveFrom = new DateOnly(2026, 1, 1),
+            EffectiveTo = new DateOnly(2026, 12, 31),
+            Status = BACAppointmentStatus.Active,
+            ActivatedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
+        var project = new ProcurementProject { Id = Guid.NewGuid(), TenantId = tenantId, Title = "No Reps", BACCommitteeId = committee.Id, EndUserRepresentativeId = null, TechRepresentativeId = null, Status = "Submitted" };
+        var resolution = new BACResolution { Id = Guid.NewGuid(), TenantId = tenantId, ProcurementProjectId = project.Id, BACCommitteeId = committee.Id, ResolutionNumber = "RES-NONE-001", DateResolved = new DateTime(2026, 6, 15, 0, 0, 0, DateTimeKind.Utc), Status = "Submitted" };
+
+        db.BACCommittees.Add(committee);
+        db.BACAppointments.AddRange(chair, viceChair, member);
+        db.ProcurementProjects.Add(project);
+        db.BACResolutions.Add(resolution);
+        await db.SaveChangesAsync();
+
+        var resolved = await CreateResolver(uow).ResolveAsync(project, resolution);
+        resolved.Snapshot.EndUserRepName.Should().BeEmpty();
+        resolved.Snapshot.EndUserRepPosition.Should().BeEmpty();
+        resolved.Snapshot.TechRepName.Should().BeEmpty();
+        resolved.Snapshot.TechRepPosition.Should().BeEmpty();
+        resolved.Snapshot.BacMembers.Select(m => m.FullName).Should().Equal(
+            "DR. ISMAEL N. TALILI",
+            "ATTY. NIVRA LYN K. EMPIALES",
+            "ATTY. JONATHAN S. OCHE");
+
+        var dto = new BacResolutionDataDto
+        {
+            ResolutionNumber = resolution.ResolutionNumber,
+            OfficeName = "General Services Office",
+            EndUserRepName = resolved.Snapshot.EndUserRepName,
+            EndUserRepPosition = resolved.Snapshot.EndUserRepPosition,
+            TechRepName = resolved.Snapshot.TechRepName,
+            TechRepPosition = resolved.Snapshot.TechRepPosition,
+            BacMembers = resolved.Snapshot.BacMembers.Select(m => new BacMemberDto
+            {
+                FullName = m.FullName,
+                Position = m.Position,
+                Role = m.RoleLabel,
+                Order = m.Order
+            }).ToList()
+        };
+
+        BacResolutionPdfRenderer.ResolveEndUserDisplay(dto).Should().Be("GENERAL SERVICES OFFICE");
+        var pairs = BacResolutionPdfRenderer.BuildSignatoryPairs(dto);
+        pairs.Select(p => p.Name).Should().Equal(
+            "DR. ISMAEL N. TALILI",
+            "ATTY. NIVRA LYN K. EMPIALES",
+            "ATTY. JONATHAN S. OCHE");
+
+        var pdfBytes = await new BacResolutionPdfRenderer().RenderAsync(dto);
+        pdfBytes.Length.Should().BeGreaterThan(1000);
+    }
+
+    [Fact]
+    public async Task Representatives_ExistingApprovedSnapshotWithHistoricalPlaceholders_IsPreservedUnmodified()
+    {
+        QuestPDF.Settings.License = LicenseType.Community;
+        var (_, uow, _, tenantId) = CreateContext();
+
+        const string historicalSnapshotJson = """
+            {"schemaVersion":1,"sourceMode":1,"committeeCode":"BAC-I","committeeName":"Bids and Awards Committee I","resolvedAsOfDate":"2026-06-15","endUserRepName":"Provisional Member, End-user Rep","endUserRepPosition":"Provisional Member, End-user Rep","techRepName":"Provisional Member, Tech Rep","techRepPosition":"Provisional Member, Tech Rep","bacMembers":[{"fullName":"ATTY. JONATHAN S. OCHE","position":"BAC I Chairperson","roleLabel":"BAC I Chairperson","appointmentRole":"Chairperson","order":1}],"headOfAgencyName":"DR. HOPE","headOfAgencyTitle":"HEAD OF THE PROCURING ENTITY","lockedAtUtc":"2026-06-15T10:00:00Z","lockedBy":"DR. HOPE"}
+            """;
+
+        var project = new ProcurementProject
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            Title = "Historical Approved Project",
+            EndUserRepresentativeId = null,
+            TechRepresentativeId = null,
+            Status = "Approved"
+        };
+        var resolution = new BACResolution
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            ProcurementProjectId = project.Id,
+            ResolutionNumber = "RES-HIST-001",
+            DateResolved = new DateTime(2026, 6, 15, 0, 0, 0, DateTimeKind.Utc),
+            Status = "Approved",
+            SignatoriesSnapshotJson = historicalSnapshotJson,
+            SignatoriesLockedAtUtc = new DateTime(2026, 6, 15, 10, 0, 0, DateTimeKind.Utc),
+            SignatoriesLockedBy = "DR. HOPE"
+        };
+
+        var resolved = await CreateResolver(uow).ResolveAsync(project, resolution);
+        resolved.Snapshot.SourceMode.Should().Be(BacResolutionSignatorySourceMode.Snapshot);
+        resolved.Snapshot.EndUserRepName.Should().Be("Provisional Member, End-user Rep");
+        resolved.Snapshot.TechRepName.Should().Be("Provisional Member, Tech Rep");
+        resolution.SignatoriesSnapshotJson.Should().Be(historicalSnapshotJson);
+
+        var dto = new BacResolutionDataDto
+        {
+            ResolutionNumber = resolution.ResolutionNumber,
+            OfficeName = "IT Office",
+            EndUserRepName = resolved.Snapshot.EndUserRepName,
+            EndUserRepPosition = resolved.Snapshot.EndUserRepPosition,
+            TechRepName = resolved.Snapshot.TechRepName,
+            TechRepPosition = resolved.Snapshot.TechRepPosition,
+            BacMembers = [new BacMemberDto { FullName = "ATTY. JONATHAN S. OCHE", Role = "BAC I Chairperson", Order = 1 }]
+        };
+
+        var pairs = BacResolutionPdfRenderer.BuildSignatoryPairs(dto);
+        pairs.Select(p => p.Name).Should().Equal(
+            "Provisional Member, End-user Rep",
+            "Provisional Member, Tech Rep",
+            "ATTY. JONATHAN S. OCHE");
+
+        var pdfBytes = await new BacResolutionPdfRenderer().RenderAsync(dto);
+        pdfBytes.Length.Should().BeGreaterThan(1000);
+    }
 }

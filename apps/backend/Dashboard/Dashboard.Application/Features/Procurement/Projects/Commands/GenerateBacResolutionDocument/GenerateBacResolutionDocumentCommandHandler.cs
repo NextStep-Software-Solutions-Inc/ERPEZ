@@ -348,8 +348,12 @@ public class GenerateBacResolutionDocumentCommandHandler(
             ? await unitOfWork.UserRepository.GetByIdAsync(project.TechRepresentativeId.Value, cancellationToken)
             : null;
 
-        var endUserRepName = endUserRep?.FullName ?? project.EndUserRepresentative?.FullName ?? "Provisional Member, End-user Rep";
-        var techRepName = techRep?.FullName ?? project.TechRepresentative?.FullName ?? "Provisional Member, Tech Rep";
+        var endUserRepName = endUserRep?.FullName?.Trim()
+            ?? project.EndUserRepresentative?.FullName?.Trim()
+            ?? string.Empty;
+        var techRepName = techRep?.FullName?.Trim()
+            ?? project.TechRepresentative?.FullName?.Trim()
+            ?? string.Empty;
         var dateFormatted = bacResolution.DateResolved != default
             ? bacResolution.DateResolved.ToString("dddd, MMMM dd, yyyy")
             : DateTime.Now.ToString("dddd, MMMM dd, yyyy");
@@ -378,12 +382,12 @@ public class GenerateBacResolutionDocumentCommandHandler(
         AddToken("Office", officeName);
         AddToken("SourceOfFund", sourceOfFund);
         AddToken("FundSource", sourceOfFund);
-        AddToken("EndUserRepName", endUserRepName);
-        AddToken("EndUserRep", endUserRepName);
-        AddToken("EndUserRepPosition", "Provisional Member, End-user Rep");
+        AddToken("EndUserRepName", !string.IsNullOrWhiteSpace(endUserRepName) ? endUserRepName : officeName);
+        AddToken("EndUserRep", !string.IsNullOrWhiteSpace(endUserRepName) ? endUserRepName : officeName);
+        AddToken("EndUserRepPosition", !string.IsNullOrWhiteSpace(endUserRepName) ? "Provisional Member, End-user Rep" : string.Empty);
         AddToken("TechRepName", techRepName);
         AddToken("TechRep", techRepName);
-        AddToken("TechRepPosition", "Provisional Member, Tech Rep");
+        AddToken("TechRepPosition", !string.IsNullOrWhiteSpace(techRepName) ? "Provisional Member, Tech Rep" : string.Empty);
         AddToken("DateResolved", dateFormatted);
         AddToken("ResolvedLocation", resolvedLocation);
         AddToken("Location", resolvedLocation);
@@ -450,8 +454,12 @@ public class GenerateBacResolutionDocumentCommandHandler(
         string headOfAgencyTitle;
         string? committeeCode = null;
         string? committeeName = null;
-        var endUserRepPosition = "Provisional Member, End-user Rep";
-        var techRepPosition = "Provisional Member, Tech Rep";
+        var endUserRepPosition = !string.IsNullOrWhiteSpace(endUserRepName)
+            ? "Provisional Member, End-user Rep"
+            : string.Empty;
+        var techRepPosition = !string.IsNullOrWhiteSpace(techRepName)
+            ? "Provisional Member, Tech Rep"
+            : string.Empty;
 
         if (signatoryResolver != null)
         {
@@ -467,12 +475,14 @@ public class GenerateBacResolutionDocumentCommandHandler(
             var snapshot = resolved.Snapshot;
             committeeCode = snapshot.CommitteeCode;
             committeeName = snapshot.CommitteeName;
-            endUserRepName = snapshot.EndUserRepName;
-            if (!string.IsNullOrWhiteSpace(snapshot.EndUserRepPosition))
-                endUserRepPosition = snapshot.EndUserRepPosition;
-            techRepName = snapshot.TechRepName;
-            if (!string.IsNullOrWhiteSpace(snapshot.TechRepPosition))
-                techRepPosition = snapshot.TechRepPosition;
+            endUserRepName = snapshot.EndUserRepName ?? string.Empty;
+            endUserRepPosition = !string.IsNullOrWhiteSpace(snapshot.EndUserRepPosition)
+                ? snapshot.EndUserRepPosition
+                : (!string.IsNullOrWhiteSpace(endUserRepName) ? "Provisional Member, End-user Rep" : string.Empty);
+            techRepName = snapshot.TechRepName ?? string.Empty;
+            techRepPosition = !string.IsNullOrWhiteSpace(snapshot.TechRepPosition)
+                ? snapshot.TechRepPosition
+                : (!string.IsNullOrWhiteSpace(techRepName) ? "Provisional Member, Tech Rep" : string.Empty);
             headOfAgencyName = snapshot.HeadOfAgencyName;
             headOfAgencyTitle = snapshot.HeadOfAgencyTitle;
             bacMembers = snapshot.BacMembers

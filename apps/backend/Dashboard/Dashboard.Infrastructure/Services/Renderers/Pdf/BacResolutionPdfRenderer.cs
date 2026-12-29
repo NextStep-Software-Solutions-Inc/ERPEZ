@@ -145,7 +145,7 @@ public sealed class BacResolutionPdfRenderer : BasePdfRenderer, IDocumentRendere
                         details.Item().Text(t =>
                         {
                             t.Span("End-user / Office: ").Bold();
-                            t.Span(request.EndUserRepName.ToUpper());
+                            t.Span(ResolveEndUserDisplay(request));
                         });
                         details.Item().Text(t =>
                         {
@@ -466,10 +466,20 @@ public sealed class BacResolutionPdfRenderer : BasePdfRenderer, IDocumentRendere
         return Task.FromResult(pdf);
     }
 
-    private class SignatoryItem
+    public sealed class SignatoryItem
     {
         public string Name { get; set; } = string.Empty;
         public string Position { get; set; } = string.Empty;
+    }
+
+    public static string ResolveEndUserDisplay(BacResolutionDataDto request)
+    {
+        if (!string.IsNullOrWhiteSpace(request.EndUserRepName))
+            return request.EndUserRepName.Trim().ToUpper();
+
+        return !string.IsNullOrWhiteSpace(request.OfficeName)
+            ? request.OfficeName.Trim().ToUpper()
+            : "N/A";
     }
 
     public static string FormatRole(string role)
@@ -486,26 +496,32 @@ public sealed class BacResolutionPdfRenderer : BasePdfRenderer, IDocumentRendere
         return $"BAC {spacedRole}";
     }
 
-    private static List<SignatoryItem> BuildSignatoryPairs(BacResolutionDataDto request)
+    public static List<SignatoryItem> BuildSignatoryPairs(BacResolutionDataDto request)
     {
         var list = new List<SignatoryItem>();
 
-        // 1. Provisional Representatives
-        list.Add(new SignatoryItem
+        // 1. Project-Specific Representatives (only included when assigned; omitted when blank)
+        if (!string.IsNullOrWhiteSpace(request.EndUserRepName))
         {
-            Name = request.EndUserRepName ?? string.Empty,
-            Position = !string.IsNullOrWhiteSpace(request.EndUserRepPosition)
-                ? request.EndUserRepPosition
-                : "Provisional Member, End-user Rep"
-        });
+            list.Add(new SignatoryItem
+            {
+                Name = request.EndUserRepName.Trim(),
+                Position = !string.IsNullOrWhiteSpace(request.EndUserRepPosition)
+                    ? request.EndUserRepPosition.Trim()
+                    : "Provisional Member, End-user Rep"
+            });
+        }
 
-        list.Add(new SignatoryItem
+        if (!string.IsNullOrWhiteSpace(request.TechRepName))
         {
-            Name = request.TechRepName ?? string.Empty,
-            Position = !string.IsNullOrWhiteSpace(request.TechRepPosition)
-                ? request.TechRepPosition
-                : "Provisional Member, Tech Rep"
-        });
+            list.Add(new SignatoryItem
+            {
+                Name = request.TechRepName.Trim(),
+                Position = !string.IsNullOrWhiteSpace(request.TechRepPosition)
+                    ? request.TechRepPosition.Trim()
+                    : "Provisional Member, Tech Rep"
+            });
+        }
 
         // 2. BAC Members
         if (request.BacMembers != null && request.BacMembers.Any())
