@@ -773,16 +773,23 @@ export const EditBacResolutionForm = forwardRef<
           )}
         </form.Field>
 
-        {/* Representatives Section */}
+        {/* Project-Specific Representatives Section */}
         <div className="rounded-lg border border-default-200 bg-white p-4 space-y-4 shadow-xs">
-          <h4 className="font-bold text-sm text-default-900 border-b border-default-200 pb-2">
-            Resolution Representatives
-          </h4>
+          <div className="border-b border-default-200 pb-2 space-y-0.5">
+            <h4 className="font-bold text-sm text-default-900">
+              Project-Specific Representatives
+            </h4>
+            <p className="text-xs text-muted-foreground">
+              Optional project-specific representatives, separate from the standing BAC Committee appointments selected above.
+            </p>
+          </div>
           <div className="grid gap-5 md:grid-cols-2">
             <form.Field name="endUserRepresentativeId">
               {(field) => (
                 <div className="grid gap-2">
-                  <Label htmlFor={field.name}>End-User Representative</Label>
+                  <Label htmlFor={field.name}>
+                    End-User Representative (Optional)
+                  </Label>
                   {isUsersLoading ? (
                     <div className="flex items-center text-xs text-muted-foreground">
                       <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
@@ -797,6 +804,9 @@ export const EditBacResolutionForm = forwardRef<
                       placeholder="Select End-User Representative..."
                     />
                   )}
+                  <p className="text-xs text-muted-foreground">
+                    Represents the end-user or implementing unit for this procurement (separate from standing BAC Committee members).
+                  </p>
                   <FieldInfo field={field} />
                 </div>
               )}
@@ -805,7 +815,9 @@ export const EditBacResolutionForm = forwardRef<
             <form.Field name="techRepresentativeId">
               {(field) => (
                 <div className="grid gap-2">
-                  <Label htmlFor={field.name}>Technical Representative</Label>
+                  <Label htmlFor={field.name}>
+                    Technical Representative (Optional)
+                  </Label>
                   {isUsersLoading ? (
                     <div className="flex items-center text-xs text-muted-foreground">
                       <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
@@ -820,6 +832,9 @@ export const EditBacResolutionForm = forwardRef<
                       placeholder="Select Technical Representative..."
                     />
                   )}
+                  <p className="text-xs text-muted-foreground">
+                    Provides project-specific technical or subject-matter expertise when applicable (separate from standing BAC Committee members).
+                  </p>
                   <FieldInfo field={field} />
                 </div>
               )}
