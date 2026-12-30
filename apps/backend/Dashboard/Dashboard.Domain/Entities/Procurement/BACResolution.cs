@@ -35,6 +35,13 @@ public class BACResolution : TenantScopedEntity
     public Guid? BiddingAwardRecommendationId { get; set; }
 
     /// <summary>
+    /// Optional explicit association to a specific competitive BiddingRound (e.g., Award Recommendation or Failure of Bidding).
+    /// Remains NULL for pre-bidding Mode-of-Procurement resolutions and non-competitive procurement modes.
+    /// </summary>
+    [Sieve(CanFilter = true, CanSort = true)]
+    public Guid? BiddingRoundId { get; set; }
+
+    /// <summary>
     /// Specific BAC Committee responsible for this resolution (defaults from ProcurementProject.BACCommitteeId).
     /// Frozen on Submitted and permanently immutable on Approved.
     /// </summary>
@@ -57,6 +64,7 @@ public class BACResolution : TenantScopedEntity
 
     // Navigation properties
     public virtual ProcurementProject ProcurementProject { get; set; } = null!;
+    public virtual BiddingRound? BiddingRound { get; set; }
     public virtual BiddingAwardRecommendation? BiddingAwardRecommendation { get; set; }
     public virtual BACCommittee? BACCommittee { get; set; }
     public virtual ICollection<BACResolutionWhereasClauseItem> WhereasClauseItems { get; set; } = new List<BACResolutionWhereasClauseItem>();

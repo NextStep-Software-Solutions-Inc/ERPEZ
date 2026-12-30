@@ -19,7 +19,8 @@ public sealed record FileAccessContext(
     Guid? ExpectedProjectId = null,
     string? PublicUploadToken = null,
     string? ExpectedOwnerResourceType = null,
-    Guid? ExpectedOwnerResourceId = null);
+    Guid? ExpectedOwnerResourceId = null,
+    Guid? ExpectedBiddingRoundId = null);
 
 public sealed record FileAccessDecision(
     bool Allowed,

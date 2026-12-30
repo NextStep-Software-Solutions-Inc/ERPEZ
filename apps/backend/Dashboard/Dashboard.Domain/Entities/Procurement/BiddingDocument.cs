@@ -17,6 +17,9 @@ public class BiddingDocument : TenantScopedEntity
     [Sieve(CanFilter = true, CanSort = true)]
     public Guid ProcurementProjectId { get; set; }
 
+    [Sieve(CanFilter = true, CanSort = true)]
+    public Guid BiddingRoundId { get; set; }
+
     /// <summary>
     /// Snapshot of ProcurementProject.ProcurementMode.ProcurementCategoryId at PBD creation time.
     /// </summary>
@@ -32,5 +35,6 @@ public class BiddingDocument : TenantScopedEntity
 
     // Navigation properties
     public virtual ProcurementProject  ProcurementProject  { get; set; } = null!;
+    public virtual BiddingRound        BiddingRound        { get; set; } = null!;
     public virtual ProcurementCategory ProcurementCategory { get; set; } = null!;
 }

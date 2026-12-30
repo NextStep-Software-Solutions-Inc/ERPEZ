@@ -307,8 +307,29 @@ public class ApplicationDbContext : DbContext
         // Apply default conventions for all entities
         modelBuilder.ConfigureDefaultEntityConventions();
 
-        modelBuilder.Entity<BiddingDocument>()
-            .ToTable("BiddingDocument", "procurement");
+        modelBuilder.Entity<BiddingDocument>(e =>
+        {
+            e.ToTable("BiddingDocument", "procurement");
+
+            e.HasOne(d => d.ProcurementProject)
+                .WithMany(p => p.BiddingDocuments)
+                .HasForeignKey(d => d.ProcurementProjectId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasOne(d => d.BiddingRound)
+                .WithMany(r => r.BiddingDocuments)
+                .HasForeignKey(d => new { d.BiddingRoundId, d.TenantId, d.ProcurementProjectId })
+                .HasPrincipalKey(r => new { r.Id, r.TenantId, r.ProcurementProjectId })
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasIndex(d => new { d.TenantId, d.BiddingRoundId })
+                .IsUnique()
+                .HasFilter("\"IsDeleted\" = false")
+                .HasDatabaseName("UX_BiddingDocument_Tenant_Round");
+
+            e.HasIndex(d => new { d.TenantId, d.ProcurementProjectId, d.BiddingRoundId })
+                .HasDatabaseName("IX_BiddingDocument_Tenant_Project_Round");
+        });
 
         // User
         modelBuilder.Entity<User>()
@@ -2551,6 +2572,28 @@ public class ApplicationDbContext : DbContext
 
             e.Property(r => r.SignatoriesLockedBy)
                 .HasMaxLength(200);
+
+            // Phase A.2.1: Optional tenant+project-safe composite FK to BiddingRound
+            e.HasOne(r => r.BiddingRound)
+                .WithMany(br => br.BACResolutions)
+                .HasForeignKey(r => new { r.BiddingRoundId, r.TenantId, r.ProcurementProjectId })
+                .HasPrincipalKey(br => new { br.Id, br.TenantId, br.ProcurementProjectId })
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasIndex(r => new { r.TenantId, r.ProcurementProjectId, r.BiddingRoundId })
+                .HasDatabaseName("IX_BACResolutions_Tenant_Project_Round");
+        });
+
+        modelBuilder.Entity<NoticeOfAward>(e =>
+        {
+            e.HasOne(n => n.BiddingRound)
+                .WithMany(br => br.NoticesOfAward)
+                .HasForeignKey(n => new { n.BiddingRoundId, n.TenantId, n.ProcurementProjectId })
+                .HasPrincipalKey(br => new { br.Id, br.TenantId, br.ProcurementProjectId })
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasIndex(n => new { n.TenantId, n.ProcurementProjectId, n.BiddingRoundId })
+                .HasDatabaseName("IX_NoticeOfAwards_Tenant_Project_Round");
         });
 
         modelBuilder.Entity<BiddingActivitySchedule>(e =>
@@ -3426,10 +3469,27 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<APRItemMilestone>()
             .HasIndex(e => e.ScheduledDate);
 
-        modelBuilder.Entity<PublicSupplierApplication>()
-            .HasIndex(a => new { a.ProcurementProjectId, a.TinNumber })
-            .IsUnique()
-            .HasDatabaseName("IX_PublicSupplierApplications_ProjectId_TinNumber");
+        modelBuilder.Entity<PublicSupplierApplication>(e =>
+        {
+            e.HasOne(a => a.BiddingRound)
+                .WithMany(r => r.PublicSupplierApplications)
+                .HasForeignKey(a => new { a.BiddingRoundId, a.TenantId, a.ProcurementProjectId })
+                .HasPrincipalKey(r => new { r.Id, r.TenantId, r.ProcurementProjectId })
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasIndex(a => new { a.TenantId, a.BiddingRoundId, a.TinNumber })
+                .IsUnique()
+                .HasFilter("\"IsDeleted\" = false AND \"BiddingRoundId\" IS NOT NULL")
+                .HasDatabaseName("UX_PublicSupplierApplications_Tenant_Round_TinNumber");
+
+            e.HasIndex(a => new { a.TenantId, a.ProcurementProjectId, a.TinNumber })
+                .IsUnique()
+                .HasFilter("\"IsDeleted\" = false AND \"BiddingRoundId\" IS NULL")
+                .HasDatabaseName("UX_PublicSupplierApplications_Tenant_Project_TinNumber_NoRound");
+
+            e.HasIndex(a => new { a.TenantId, a.ProcurementProjectId, a.BiddingRoundId })
+                .HasDatabaseName("IX_PublicSupplierApplications_Tenant_Project_Round");
+        });
         
         modelBuilder.Entity<PPMPExpenditureItem>()
             .HasOne(pei => pei.PPMP)
@@ -3619,8 +3679,19 @@ public class ApplicationDbContext : DbContext
                 .HasForeignKey<BidOpeningRecord>(o => o.BiddingSubmissionId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            entity.HasIndex(s => new { s.TenantId, s.ProcurementProjectId, s.SupplierId })
-                .IsUnique();
+            entity.HasOne(s => s.BiddingRound)
+                .WithMany(r => r.BiddingSubmissions)
+                .HasForeignKey(s => new { s.BiddingRoundId, s.TenantId, s.ProcurementProjectId })
+                .HasPrincipalKey(r => new { r.Id, r.TenantId, r.ProcurementProjectId })
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(s => new { s.TenantId, s.BiddingRoundId, s.SupplierId })
+                .IsUnique()
+                .HasFilter("\"IsDeleted\" = false")
+                .HasDatabaseName("UX_BiddingSubmissions_Tenant_Round_Supplier");
+
+            entity.HasIndex(s => new { s.TenantId, s.ProcurementProjectId, s.BiddingRoundId })
+                .HasDatabaseName("IX_BiddingSubmissions_Tenant_Project_Round");
 
             entity.Property(s => s.OriginalProposedAmount)
                 .HasPrecision(18, 2);
@@ -3677,8 +3748,19 @@ public class ApplicationDbContext : DbContext
                 .HasForeignKey(b => b.BiddingEvaluationId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            entity.HasIndex(e => new { e.TenantId, e.ProcurementProjectId })
-                .IsUnique();
+            entity.HasOne(e => e.BiddingRound)
+                .WithMany(r => r.BiddingEvaluations)
+                .HasForeignKey(e => new { e.BiddingRoundId, e.TenantId, e.ProcurementProjectId })
+                .HasPrincipalKey(r => new { r.Id, r.TenantId, r.ProcurementProjectId })
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(e => new { e.TenantId, e.BiddingRoundId })
+                .IsUnique()
+                .HasFilter("\"IsDeleted\" = false")
+                .HasDatabaseName("UX_BiddingEvaluations_Tenant_Round");
+
+            entity.HasIndex(e => new { e.TenantId, e.ProcurementProjectId, e.BiddingRoundId })
+                .HasDatabaseName("IX_BiddingEvaluations_Tenant_Project_Round");
 
             entity.Property(e => e.TechnicalWeight)
                 .HasPrecision(5, 2);
@@ -3751,8 +3833,19 @@ public class ApplicationDbContext : DbContext
                 .HasForeignKey<BiddingAwardRecommendation>(a => a.BiddingPostQualificationId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            entity.HasIndex(a => new { a.TenantId, a.ProcurementProjectId })
-                .IsUnique();
+            entity.HasOne(a => a.BiddingRound)
+                .WithMany(r => r.BiddingAwardRecommendations)
+                .HasForeignKey(a => new { a.BiddingRoundId, a.TenantId, a.ProcurementProjectId })
+                .HasPrincipalKey(r => new { r.Id, r.TenantId, r.ProcurementProjectId })
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(a => new { a.TenantId, a.BiddingRoundId })
+                .IsUnique()
+                .HasFilter("\"IsDeleted\" = false")
+                .HasDatabaseName("UX_BiddingAwardRecommendations_Tenant_Round");
+
+            entity.HasIndex(a => new { a.TenantId, a.ProcurementProjectId, a.BiddingRoundId })
+                .HasDatabaseName("IX_BiddingAwardRecommendations_Tenant_Project_Round");
 
             entity.HasIndex(a => new { a.TenantId, a.BiddingPostQualificationId })
                 .IsUnique();

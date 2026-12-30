@@ -1093,7 +1093,9 @@ public sealed class FileRegistryService(
         var project = await dbContext.ProcurementProjects!
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Include(p => p.BiddingDocument)
+            .Include(p => p.ProcurementMode)
+            .Include(p => p.BiddingDocuments.Where(d => !d.IsDeleted))
+            .Include(p => p.BiddingRounds.Where(r => !r.IsDeleted))
             .Include(p => p.BiddingActivitySchedules)
                 .ThenInclude(s => s.ProcurementActivityType)
             .FirstOrDefaultAsync(p => p.Id == projectId && !p.IsDeleted, cancellationToken);
@@ -1103,16 +1105,31 @@ public sealed class FileRegistryService(
             if (closedOrUnpublishedStatuses.Contains(project.Status ?? string.Empty))
                 return null;
 
-            var isPubliclyVisible = project.BiddingDocument is not null
-                ? string.Equals(project.BiddingDocument.Status, "Posted", StringComparison.OrdinalIgnoreCase)
-                : allowedPublicProjectStatuses.Contains(project.Status, StringComparer.OrdinalIgnoreCase);
+            var modeName = project.ProcurementMode?.Name?.Trim().ToLowerInvariant() ?? string.Empty;
+            var isCompetitiveMode =
+                !modeName.Contains("small value") &&
+                !modeName.Contains("shopping") &&
+                !modeName.Contains("direct contracting") &&
+                !modeName.Contains("direct acquisition") &&
+                !modeName.Contains("negotiated") &&
+                !modeName.Contains("emergency") &&
+                !modeName.Contains("repeat order") &&
+                (modeName.Contains("public bidding") || modeName.Contains("competitive") || modeName.Contains("bidding"));
+
+            var activeRound = project.BiddingRounds
+                .FirstOrDefault(r => !r.IsDeleted && r.Status == BiddingRoundStatus.Active);
+
+            // Phase A.2.1c (NEW-2): Share centralized portal visibility check across upload, listing, detail, validation, and submission.
+            var isPubliclyVisible = ERPEZ.Application.Services.BiddingRoundContextValidator.IsPubliclyVisibleForPortal(
+                project, activeRound, isCompetitiveMode, allowedPublicProjectStatuses);
 
             if (!isPubliclyVisible)
                 return null;
 
             var submissionSchedule = project.BiddingActivitySchedules
                 .FirstOrDefault(s => !s.IsDeleted &&
-                                     s.ProcurementActivityType?.SystemRole == ProcurementActivitySystemRole.SubmissionOpeningOfBids);
+                                     s.ProcurementActivityType?.SystemRole == ProcurementActivitySystemRole.SubmissionOpeningOfBids &&
+                                     (activeRound == null || s.BiddingRoundId == activeRound.Id));
 
             var submissionDeadline = submissionSchedule != null
                 ? (submissionSchedule.EndDate != default ? submissionSchedule.EndDate : submissionSchedule.StartDate)
@@ -1169,7 +1186,11 @@ public sealed class FileRegistryService(
             return await dbContext.PublicSupplierApplications!
                 .IgnoreQueryFilters()
                 .AsNoTracking()
-                .AnyAsync(a => a.Id == ownerResourceId.Value && !a.IsDeleted, cancellationToken);
+                .AnyAsync(a =>
+                    a.Id == ownerResourceId.Value &&
+                    !a.IsDeleted &&
+                    (!expectedTenantId.HasValue || a.TenantId == expectedTenantId.Value),
+                    cancellationToken);
         }
 
         if (string.Equals(ownerResourceType, "SupplierBidItem", StringComparison.OrdinalIgnoreCase) ||
@@ -1178,7 +1199,11 @@ public sealed class FileRegistryService(
             return await dbContext.PublicSupplierApplications!
                 .IgnoreQueryFilters()
                 .AsNoTracking()
-                .AnyAsync(a => a.Id == ownerResourceId.Value && !a.IsDeleted, cancellationToken)
+                .AnyAsync(a =>
+                    a.Id == ownerResourceId.Value &&
+                    !a.IsDeleted &&
+                    (!expectedTenantId.HasValue || a.TenantId == expectedTenantId.Value),
+                    cancellationToken)
                 || await dbContext.SupplierBids!
                 .IgnoreQueryFilters()
                 .AsNoTracking()

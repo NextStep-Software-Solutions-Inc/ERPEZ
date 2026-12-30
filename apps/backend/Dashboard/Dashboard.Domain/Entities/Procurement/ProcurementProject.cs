@@ -70,9 +70,8 @@ public class ProcurementProject : TenantScopedEntity
     [Sieve(CanFilter = true)]
     public virtual ProcurementMode? ProcurementMode { get; set; }
 
-    // Add to ProcurementProject navigation properties
-    [Sieve(CanFilter = true)]
-    public virtual BiddingDocument? BiddingDocument { get; set; }
+    // Round-scoped Bidding Documents (1:N per project, 1:1 per BiddingRound)
+    public virtual List<BiddingDocument> BiddingDocuments { get; set; } = [];
     public virtual List<ProjectDocumentChecklist> ProjectDocumentChecklists { get; set; } = [];
     public virtual List<ProcurementProjectApprovalEvent> ApprovalEvents { get; set; } = [];
     public virtual ERPEZ.Domain.Entities.Planning.User? EndUserRepresentative { get; set; }

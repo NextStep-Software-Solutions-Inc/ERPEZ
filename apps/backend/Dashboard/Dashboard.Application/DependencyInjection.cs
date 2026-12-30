@@ -34,6 +34,9 @@ public static class DependencyInjection
         // Register B0.6 BAC Resolution signatory resolver & snapshot finalization service
         builder.Services.AddScoped<IBacResolutionSignatoryResolver, ERPEZ.Application.Features.Procurement.BACResolutions.Services.BacResolutionSignatoryResolver>();
 
+        // Register Phase A.2.1 stage-aware BiddingRound context validator
+        builder.Services.AddScoped<IBiddingRoundContextValidator, BiddingRoundContextValidator>();
+
         // Register KPI Assignment behavior validator
         builder.Services.AddScoped<IKPIAssignmentBehaviorValidator, KPIAssignmentBehaviorValidator>();
         builder.Services.AddScoped<IOPCRItemTargetValidator, OPCRItemTargetValidator>();

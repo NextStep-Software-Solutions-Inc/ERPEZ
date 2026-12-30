@@ -206,6 +206,7 @@ public sealed class FileAccessPolicyService(
             var envelopeDecision = await envelopeGuard.EvaluateFileAccessAsync(
                 metadata,
                 context.ActiveTenantId.Value,
+                context.ExpectedBiddingRoundId,
                 cancellationToken);
 
             if (!envelopeDecision.Allowed)

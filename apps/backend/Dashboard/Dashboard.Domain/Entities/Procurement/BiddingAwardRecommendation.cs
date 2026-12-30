@@ -15,6 +15,9 @@ public class BiddingAwardRecommendation : TenantScopedEntity
     public Guid ProcurementProjectId { get; set; }
 
     [Sieve(CanFilter = true, CanSort = true)]
+    public Guid BiddingRoundId { get; set; }
+
+    [Sieve(CanFilter = true, CanSort = true)]
     public Guid WinningSupplierId { get; set; }
 
     [Sieve(CanFilter = true, CanSort = true)]
@@ -38,6 +41,7 @@ public class BiddingAwardRecommendation : TenantScopedEntity
 
     // Navigation properties
     public virtual ProcurementProject ProcurementProject { get; set; } = null!;
+    public virtual BiddingRound BiddingRound { get; set; } = null!;
     public virtual Supplier WinningSupplier { get; set; } = null!;
     public virtual BiddingPostQualification BiddingPostQualification { get; set; } = null!;
     public virtual BACResolution? BACResolution { get; set; }

@@ -22,6 +22,13 @@ public class NoticeOfAward : TenantScopedEntity
     [Sieve(CanFilter = true, CanSort = true)]
     public Guid ProcurementProjectId { get; set; }
 
+    /// <summary>
+    /// Optional explicit association to the winning competitive BiddingRound.
+    /// Remains NULL for non-competitive awards and historical records without round linkage.
+    /// </summary>
+    [Sieve(CanFilter = true, CanSort = true)]
+    public Guid? BiddingRoundId { get; set; }
+
     [Sieve(CanFilter = true, CanSort = true)]
     public Guid SupplierId { get; set; }
 
@@ -83,6 +90,7 @@ public class NoticeOfAward : TenantScopedEntity
     // Navigation properties
     public virtual BACResolution BACResolution { get; set; } = null!;
     public virtual ProcurementProject ProcurementProject { get; set; } = null!;
+    public virtual BiddingRound? BiddingRound { get; set; }
     public virtual Supplier Supplier { get; set; } = null!;
     public virtual List<NoticeOfAwardMilestone> Milestones { get; set; } = [];
     public virtual List<NoticeOfAwardActivity> Activities { get; set; } = [];

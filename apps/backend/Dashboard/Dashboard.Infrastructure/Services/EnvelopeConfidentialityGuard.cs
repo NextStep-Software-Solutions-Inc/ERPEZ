@@ -14,17 +14,21 @@ namespace ERPEZ.Infrastructure.Services;
 public sealed class EnvelopeConfidentialityGuard(ApplicationDbContext dbContext) : IEnvelopeConfidentialityGuard
 {
     public static bool EvaluateOpeningRecord(BidOpeningRecord? openingRecord) =>
-        openingRecord != null &&
-        !openingRecord.IsDeleted &&
-        string.Equals(openingRecord.Envelope1Result, "Passed", StringComparison.OrdinalIgnoreCase) &&
-        openingRecord.Envelope2Opened;
+        ERPEZ.Application.Services.BiddingRoundContextValidator.EvaluateEnvelope2OpeningRecord(openingRecord);
 
     public bool IsEnvelope2Accessible(BidOpeningRecord? openingRecord) =>
         EvaluateOpeningRecord(openingRecord);
 
+    public Task<EnvelopeAccessDecision> EvaluateFileAccessAsync(
+        StoredFileMetadata metadata,
+        Guid activeTenantId,
+        CancellationToken cancellationToken = default) =>
+        EvaluateFileAccessAsync(metadata, activeTenantId, expectedBiddingRoundId: null, cancellationToken);
+
     public async Task<EnvelopeAccessDecision> EvaluateFileAccessAsync(
         StoredFileMetadata metadata,
         Guid activeTenantId,
+        Guid? expectedBiddingRoundId,
         CancellationToken cancellationToken = default)
     {
         var isMarkedEnvelope2 =
@@ -103,7 +107,9 @@ public sealed class EnvelopeConfidentialityGuard(ApplicationDbContext dbContext)
         var submission = await dbContext.BiddingSubmissions
             .IgnoreQueryFilters()
             .AsNoTracking()
+            .Include(bs => bs.PublicSupplierApplication)
             .Include(bs => bs.BidOpeningRecord)
+                .ThenInclude(o => o!.BiddingActivitySchedule)
             .FirstOrDefaultAsync(
                 bs => !bs.IsDeleted &&
                       bs.TenantId == activeTenantId &&
@@ -118,6 +124,37 @@ public sealed class EnvelopeConfidentialityGuard(ApplicationDbContext dbContext)
                 ApplicationId: applicationId);
         }
 
+        var application = submission.PublicSupplierApplication;
+        if (application == null || application.IsDeleted || application.TenantId != activeTenantId)
+        {
+            return new EnvelopeAccessDecision(
+                false,
+                "Sealed financial bid (Envelope 2) cannot be accessed: owning supplier application could not be verified for this tenant.",
+                ApplicationId: applicationId,
+                BiddingSubmissionId: submission.Id);
+        }
+
+        if (submission.ProcurementProjectId != application.ProcurementProjectId ||
+            submission.BiddingRoundId == Guid.Empty ||
+            !application.BiddingRoundId.HasValue ||
+            application.BiddingRoundId.Value != submission.BiddingRoundId)
+        {
+            return new EnvelopeAccessDecision(
+                false,
+                "Sealed financial bid (Envelope 2) cannot be accessed: application and bidding submission project/round mismatch.",
+                ApplicationId: applicationId,
+                BiddingSubmissionId: submission.Id);
+        }
+
+        if (expectedBiddingRoundId.HasValue && submission.BiddingRoundId != expectedBiddingRoundId.Value)
+        {
+            return new EnvelopeAccessDecision(
+                false,
+                "Sealed financial bid (Envelope 2) cannot be accessed: file does not belong to the requested bidding round.",
+                ApplicationId: applicationId,
+                BiddingSubmissionId: submission.Id);
+        }
+
         var opening = submission.BidOpeningRecord;
         if (opening == null || opening.IsDeleted)
         {
@@ -126,6 +163,22 @@ public sealed class EnvelopeConfidentialityGuard(ApplicationDbContext dbContext)
                 "Sealed financial bid (Envelope 2) cannot be accessed: bid opening has not been recorded.",
                 ApplicationId: applicationId,
                 BiddingSubmissionId: submission.Id);
+        }
+
+        var openingSchedule = opening.BiddingActivitySchedule;
+        if (openingSchedule == null ||
+            openingSchedule.IsDeleted ||
+            openingSchedule.ProcurementProjectId != submission.ProcurementProjectId ||
+            !openingSchedule.BiddingRoundId.HasValue ||
+            openingSchedule.BiddingRoundId.Value != submission.BiddingRoundId)
+        {
+            return new EnvelopeAccessDecision(
+                false,
+                "Sealed financial bid (Envelope 2) cannot be accessed: bid opening schedule does not match the submission's project or bidding round.",
+                ApplicationId: applicationId,
+                BiddingSubmissionId: submission.Id,
+                Envelope1Result: opening.Envelope1Result,
+                Envelope2Opened: opening.Envelope2Opened);
         }
 
         if (!string.Equals(opening.Envelope1Result, "Passed", StringComparison.OrdinalIgnoreCase))

@@ -60,6 +60,13 @@ public class BiddingRound : TenantScopedEntity
 
     public virtual ProcurementProject ProcurementProject { get; set; } = null!;
     public virtual List<BiddingActivitySchedule> BiddingActivitySchedules { get; set; } = [];
+    public virtual List<PublicSupplierApplication> PublicSupplierApplications { get; set; } = [];
+    public virtual List<BiddingSubmission> BiddingSubmissions { get; set; } = [];
+    public virtual List<BiddingEvaluation> BiddingEvaluations { get; set; } = [];
+    public virtual List<BiddingAwardRecommendation> BiddingAwardRecommendations { get; set; } = [];
+    public virtual List<BiddingDocument> BiddingDocuments { get; set; } = [];
+    public virtual List<BACResolution> BACResolutions { get; set; } = [];
+    public virtual List<NoticeOfAward> NoticesOfAward { get; set; } = [];
 
     // ── Domain Factory & Invariant Guards ────────────────────────────────────
 

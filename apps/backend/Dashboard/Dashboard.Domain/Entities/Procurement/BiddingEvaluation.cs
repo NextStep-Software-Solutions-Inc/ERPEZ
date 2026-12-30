@@ -6,13 +6,16 @@ using Sieve.Attributes;
 namespace ERPEZ.Domain.Entities.Procurement;
 
 /// <summary>
-/// Aggregate root representing the BAC / TWG Bid Evaluation for a Public Bidding project.
-/// Exactly one authoritative BiddingEvaluation exists per ProcurementProject.
+/// Aggregate root representing the BAC / TWG Bid Evaluation for a Public Bidding round.
+/// Exactly one authoritative BiddingEvaluation exists per BiddingRound.
 /// </summary>
 public class BiddingEvaluation : TenantScopedEntity
 {
     [Sieve(CanFilter = true, CanSort = true)]
     public Guid ProcurementProjectId { get; set; }
+
+    [Sieve(CanFilter = true, CanSort = true)]
+    public Guid BiddingRoundId { get; set; }
 
     [Sieve(CanFilter = true, CanSort = true)]
     public string AwardCriterion { get; set; } = "LCRB"; // "LCRB" | "MEARB"
@@ -35,5 +38,6 @@ public class BiddingEvaluation : TenantScopedEntity
 
     // Navigation properties
     public virtual ProcurementProject ProcurementProject { get; set; } = null!;
+    public virtual BiddingRound BiddingRound { get; set; } = null!;
     public virtual List<BiddingEvaluatedBid> EvaluatedBids { get; set; } = [];
 }

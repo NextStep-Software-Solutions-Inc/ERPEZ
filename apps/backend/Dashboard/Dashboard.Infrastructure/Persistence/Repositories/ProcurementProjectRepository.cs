@@ -56,7 +56,9 @@ public class ProcurementProjectRepository : Repository<ProcurementProject>, IPro
     public async Task<ProcurementProject?> GetWithPublicDetailsByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await context.ProcurementProjects!
-            .Include(p => p.BiddingDocument)
+            .Include(p => p.BiddingDocuments.Where(d => !d.IsDeleted))
+                .ThenInclude(d => d.ProcurementCategory)
+            .Include(p => p.BiddingRounds.Where(r => !r.IsDeleted))
             .Include(p => p.ProcurementMode)
             .Include(p => p.ConsolidatedPR)
             .Include(p => p.BiddingActivitySchedules)
@@ -69,11 +71,12 @@ public class ProcurementProjectRepository : Repository<ProcurementProject>, IPro
     public async Task<List<ProcurementProject>> GetAllPublicProjectsWithModeAsync(CancellationToken cancellationToken = default)
     {
         return await context.ProcurementProjects!
-            .Include(p => p.BiddingDocument)
+            .Include(p => p.BiddingDocuments.Where(d => !d.IsDeleted))
+            .Include(p => p.BiddingRounds.Where(r => !r.IsDeleted))
             .Include(p => p.ProcurementMode)
             .Include(p => p.ConsolidatedPR)
             .Where(p => !p.IsDeleted && (
-                (p.BiddingDocument != null && p.BiddingDocument.Status == "Posted") 
+                p.BiddingDocuments.Any(d => !d.IsDeleted && d.Status == "Posted")
                 || p.Status == "ROUTED_TO_PORTAL" 
                 || p.Status == "Active" 
                 || p.Status == "Published" 
