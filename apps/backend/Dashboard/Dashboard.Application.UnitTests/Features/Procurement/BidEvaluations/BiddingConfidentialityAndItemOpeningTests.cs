@@ -115,6 +115,7 @@ public class BiddingConfidentialityAndItemOpeningTests
         };
         await context.BiddingSubmissions!.AddAsync(submission);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new GetProjectBiddingSubmissionsQueryHandler(uow);
         var result = await handler.Handle(new GetProjectBiddingSubmissionsQuery(project.Id), CancellationToken.None);
@@ -255,6 +256,7 @@ public class BiddingConfidentialityAndItemOpeningTests
         };
         await context.BiddingSubmissions!.AddAsync(submission);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new GetProjectBiddingSubmissionsQueryHandler(uow);
         var result = await handler.Handle(new GetProjectBiddingSubmissionsQuery(project.Id), CancellationToken.None);
@@ -318,6 +320,7 @@ public class BiddingConfidentialityAndItemOpeningTests
         };
         await context.BiddingSubmissions!.AddAsync(submission);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new RecordBidOpeningCommandHandler(uow, currentUserService);
         var command = new RecordBidOpeningCommand
@@ -376,6 +379,7 @@ public class BiddingConfidentialityAndItemOpeningTests
         };
         await context.BiddingSubmissions!.AddAsync(submission);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new RecordBidOpeningCommandHandler(uow, currentUserService);
         var command = new RecordBidOpeningCommand
@@ -439,6 +443,7 @@ public class BiddingConfidentialityAndItemOpeningTests
         };
         await context.BiddingSubmissions!.AddAsync(submission);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new RecordBidOpeningCommandHandler(uow, currentUserService);
         var command = new RecordBidOpeningCommand

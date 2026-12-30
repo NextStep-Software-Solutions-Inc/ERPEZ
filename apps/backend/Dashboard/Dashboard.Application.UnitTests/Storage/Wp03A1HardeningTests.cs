@@ -161,7 +161,9 @@ public class Wp03A1HardeningTests
         db.PublicSupplierApplications!.Add(new PublicSupplierApplication
         {
             Id = existingAppId,
+            TenantId = tenantId,
             ProcurementProjectId = projectId,
+            BiddingRoundId = Guid.NewGuid(),
             CompanyName = "Valid Bidder",
             TinNumber = "123-456-789"
         });

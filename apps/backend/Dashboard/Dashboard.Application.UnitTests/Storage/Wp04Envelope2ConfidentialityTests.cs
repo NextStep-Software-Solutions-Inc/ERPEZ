@@ -111,10 +111,37 @@ public class Wp04Envelope2ConfidentialityTests
                 OrderIndex = 2
             });
 
+        var roundId = Guid.NewGuid();
+        var scheduleId = Guid.NewGuid();
+
+        db.BiddingRounds!.Add(new BiddingRound
+        {
+            Id = roundId,
+            TenantId = tenantA,
+            ProcurementProjectId = projectId,
+            RoundNumber = 1,
+            Status = ERPEZ.Domain.Enums.BiddingRoundStatus.Active,
+            SnapshotABC = 1_000_000m
+        });
+
+        db.BiddingActivitySchedules!.Add(new BiddingActivitySchedule
+        {
+            Id = scheduleId,
+            TenantId = tenantA,
+            ProcurementProjectId = projectId,
+            BiddingRoundId = roundId,
+            ProcurementActivityTypeId = Guid.NewGuid(),
+            StartDate = DateTime.UtcNow.AddDays(-1),
+            EndDate = DateTime.UtcNow.AddDays(5),
+            Status = "Pending"
+        });
+
         var app = new PublicSupplierApplication
         {
             Id = appId,
+            TenantId = tenantA,
             ProcurementProjectId = projectId,
+            BiddingRoundId = roundId,
             CompanyName = "Sealed Bidder Corp",
             ContactPerson = "Juan",
             EmailAddress = "juan@bidder.test",
@@ -154,6 +181,7 @@ public class Wp04Envelope2ConfidentialityTests
             Id = submissionId,
             TenantId = tenantA,
             ProcurementProjectId = projectId,
+            BiddingRoundId = roundId,
             SupplierId = supplierId,
             PublicSupplierApplicationId = appId,
             OriginalProposedAmount = 875_000m,
@@ -167,7 +195,7 @@ public class Wp04Envelope2ConfidentialityTests
                 Id = Guid.NewGuid(),
                 TenantId = tenantA,
                 BiddingSubmissionId = submissionId,
-                BiddingActivityScheduleId = Guid.NewGuid(),
+                BiddingActivityScheduleId = scheduleId,
                 Envelope1Result = envelope1Result ?? "Pending",
                 Envelope2Opened = envelope2Opened,
                 AsReadBidAmount = 875_000m,
@@ -526,6 +554,7 @@ public class Wp04Envelope2ConfidentialityTests
             Id = evalId,
             TenantId = tenantA,
             ProcurementProjectId = projectId,
+            BiddingRoundId = submission.BiddingRoundId,
             AwardCriterion = "MEARB",
             TechnicalWeight = 60m,
             FinancialWeight = 40m,

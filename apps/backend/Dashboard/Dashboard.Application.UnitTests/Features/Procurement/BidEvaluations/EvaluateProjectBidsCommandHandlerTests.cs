@@ -99,6 +99,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.BidOpeningRecords!.AddRangeAsync(open1, open2, open3);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var command = new EvaluateProjectBidsCommand
@@ -185,6 +186,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.BidOpeningRecords!.AddAsync(open);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var command = new EvaluateProjectBidsCommand
@@ -283,6 +285,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.ProcurementProjects!.AddAsync(project);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var command = new EvaluateProjectBidsCommand
@@ -319,6 +322,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.ProcurementProjects!.AddAsync(project);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var command = new EvaluateProjectBidsCommand
@@ -362,6 +366,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.ProcurementProjects!.AddAsync(project);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var command = new EvaluateProjectBidsCommand
@@ -396,6 +401,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.ProcurementProjects!.AddAsync(project);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var command = new EvaluateProjectBidsCommand
@@ -474,6 +480,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.BidOpeningRecords!.AddRangeAsync(open1, open2);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var command = new EvaluateProjectBidsCommand
@@ -555,6 +562,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.BiddingAwardRecommendations!.AddAsync(awardRec);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var command = new EvaluateProjectBidsCommand
@@ -570,7 +578,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         var act = () => handler.Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<FluentValidation.ValidationException>()
-            .WithMessage("Cannot re-evaluate bids: An award recommendation has already been established for this project.");
+            .WithMessage("Cannot re-evaluate bids: An award recommendation has already been established for this bidding round.");
     }
 
     [Fact]
@@ -613,6 +621,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.BiddingEvaluatedBids!.AddAsync(evaluatedBid);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var command = new EvaluateProjectBidsCommand
@@ -681,6 +690,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.BiddingPostQualifications!.AddAsync(postQual);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var command = new EvaluateProjectBidsCommand
@@ -739,6 +749,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.BidOpeningRecords!.AddAsync(open);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var command = new EvaluateProjectBidsCommand
@@ -810,6 +821,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.BidOpeningRecords!.AddAsync(open);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var command = new EvaluateProjectBidsCommand
@@ -903,6 +915,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.BidOpeningRecords!.AddRangeAsync(openLowCost, openHighQuality);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var command = new EvaluateProjectBidsCommand
@@ -1018,6 +1031,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.BiddingEvaluations!.AddAsync(evaluation);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
 
@@ -1090,6 +1104,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         };
         await context.ProcurementProjects!.AddAsync(project);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var command = new EvaluateProjectBidsCommand
@@ -1138,6 +1153,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         var open2 = new BidOpeningRecord { Id = Guid.NewGuid(), BiddingSubmissionId = sub2.Id, Envelope1Result = "Passed", Envelope2Opened = true, AsReadBidAmount = 98_000m, CreatedBy = "Admin" };
         await context.BidOpeningRecords!.AddRangeAsync(open1, open2);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var result = await handler.Handle(new EvaluateProjectBidsCommand
@@ -1195,6 +1211,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         var open2 = new BidOpeningRecord { Id = Guid.NewGuid(), BiddingSubmissionId = sub2.Id, Envelope1Result = "Passed", Envelope2Opened = true, AsReadBidAmount = 400_000m, CreatedBy = "Admin" };
         await context.BidOpeningRecords!.AddRangeAsync(open1, open2);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var result = await handler.Handle(new EvaluateProjectBidsCommand
@@ -1250,6 +1267,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         var open2 = new BidOpeningRecord { Id = Guid.NewGuid(), BiddingSubmissionId = sub2.Id, Envelope1Result = "Passed", Envelope2Opened = true, AsReadBidAmount = 800_000m, CreatedBy = "Admin" };
         await context.BidOpeningRecords!.AddRangeAsync(open1, open2);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var result = await handler.Handle(new EvaluateProjectBidsCommand
@@ -1306,6 +1324,7 @@ public class EvaluateProjectBidsCommandHandlerTests
         var open2 = new BidOpeningRecord { Id = Guid.NewGuid(), BiddingSubmissionId = sub2.Id, Envelope1Result = "Passed", Envelope2Opened = true, AsReadBidAmount = 1_650_000m, CreatedBy = "Admin" };
         await context.BidOpeningRecords!.AddRangeAsync(open1, open2);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);
         var result = await handler.Handle(new EvaluateProjectBidsCommand

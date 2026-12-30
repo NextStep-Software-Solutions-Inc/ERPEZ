@@ -78,6 +78,7 @@ public class BidEvaluationEndToEndTests
         var supplier2 = new Supplier { Id = Guid.NewGuid(), Name = "Beta Solutions Inc", CreatedBy = "Admin" };
         await context.Suppliers!.AddRangeAsync(supplier1, supplier2);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         // 2. Submit Bidding Packages for Supplier 1 and 2
         var submitHandler = new SubmitBiddingPackageCommandHandler(uow, currentUserService);
@@ -241,6 +242,7 @@ public class BidEvaluationEndToEndTests
         };
         await context.BACResolutions!.AddAsync(bacResolution);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         // 10. Verify NOA Upstream Query consumes authoritative award recommendation
         var noaQueryHandler = new GetAvailableAwardBacResolutionsQueryHandler(uow);
@@ -284,6 +286,7 @@ public class BidEvaluationEndToEndTests
         sub2.BidOpeningRecord = open2;
         await context.BidOpeningRecords!.AddRangeAsync(open1, open2);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         // Evaluate Bids
         var evalHandler = new EvaluateProjectBidsCommandHandler(uow, currentUserService);

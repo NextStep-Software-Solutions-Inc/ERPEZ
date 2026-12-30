@@ -348,15 +348,17 @@ public class PhaseA11BiddingRoundFoundationTests
         actUpdRes.Succeeded.Should().BeFalse();
         actUpdRes.Message.Should().Contain("Bid Opening");
 
-        // Confirming schedule transitions linked BiddingRound from Draft -> Active
+        // Phase A.2.1 (Correction C): Confirming schedule updates schedule status ONLY;
+        // BiddingRound activation (Draft -> Active) is a separate, explicit lifecycle transition.
         var confirmRes = await new ConfirmBiddingScheduleCommandHandler(uow).Handle(
             new ConfirmBiddingScheduleCommand(resolutionId, "bac_chair"), CancellationToken.None);
         confirmRes.Succeeded.Should().BeTrue();
+        confirmRes.Data!.Status.Should().Be("confirmed");
 
         var updatedRound = await db.BiddingRounds!.FirstAsync(r => r.Id == genRes.Data.BiddingRoundId);
-        updatedRound.Status.Should().Be(BiddingRoundStatus.Active);
-        updatedRound.ActivatedBy.Should().Be("bac_chair");
-        updatedRound.ActivatedAtUtc.Should().NotBeNull();
+        updatedRound.Status.Should().Be(BiddingRoundStatus.Draft);
+        updatedRound.ActivatedBy.Should().BeNull();
+        updatedRound.ActivatedAtUtc.Should().BeNull();
     }
 
     // ── 9: Historical Source Deletion Protection ──

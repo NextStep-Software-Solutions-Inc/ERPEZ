@@ -1,4 +1,5 @@
 using Dashboard.Application.UnitTests.Features.Procurement.AOB;
+using Dashboard.Application.UnitTests.Features.Procurement.BidEvaluations;
 using ERPEZ.Application.Features.Procurement.RequestForQuotation.Queries.GetRFQs;
 using ERPEZ.Application.Features.Procurement.RequestForQuotation.Queries.GetRFQSupplierBids;
 using ERPEZ.Application.Features.Procurement.SupplierPortal.Commands.SubmitPublicApplication;
@@ -61,6 +62,8 @@ public class PublicProjectsRFQIntegrationTests
             ABC = 5000000m
         };
         context.ProcurementProjects?.Add(pbProject);
+        await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var approvedRfq = new RFQ
         {
@@ -111,6 +114,8 @@ public class PublicProjectsRFQIntegrationTests
             ABC = 10000000m
         };
         context.ProcurementProjects?.Add(pbProject);
+        await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var approvedRfq = new RFQ
         {
@@ -160,6 +165,8 @@ public class PublicProjectsRFQIntegrationTests
             ABC = 8000000m
         };
         context.ProcurementProjects?.Add(pbProject);
+        await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var approvedRfq = new RFQ
         {
@@ -209,6 +216,8 @@ public class PublicProjectsRFQIntegrationTests
             ABC = 18500000m
         };
         context.ProcurementProjects?.Add(pbProjectWithRfqPrefix);
+        await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var svpRfq = new RFQ
         {
@@ -281,6 +290,7 @@ public class PublicProjectsRFQIntegrationTests
         };
         context.RFQs?.Add(svpRfq);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var statsHandler = new GetPublicProjectStatsQueryHandler(unitOfWork);
         var statsResult = await statsHandler.Handle(new GetPublicProjectStatsQuery(), CancellationToken.None);
@@ -371,6 +381,7 @@ public class PublicProjectsRFQIntegrationTests
 
         context.RFQs?.AddRange(activeRfq, closingSoonRfq, closedRfq);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new GetPublicProjectStatsQueryHandler(unitOfWork);
 
@@ -904,6 +915,7 @@ public class PublicProjectsRFQIntegrationTests
         };
         context.ProcurementProjects?.Add(project);
         await context.SaveChangesAsync();
+        await BidEvaluationTestRoundHelper.EnsureActiveRound1AndLinkAsync(context);
 
         var handler = new GetPublicProjectsQueryHandler(unitOfWork);
         var query = new GetPublicProjectsQuery();
@@ -1200,6 +1212,17 @@ public class PublicProjectsRFQIntegrationTests
             ABC = 50000000m
         };
         context.ProcurementProjects?.Add(project);
+
+        context.BiddingRounds?.Add(new BiddingRound
+        {
+            Id = Guid.NewGuid(),
+            ProcurementProjectId = projectId,
+            RoundNumber = 1,
+            Status = BiddingRoundStatus.Active,
+            SnapshotABC = 50000000m,
+            SnapshotProcurementModeId = pbMode.Id,
+            SnapshotProcurementModeName = pbMode.Name
+        });
 
         var checklistId = Guid.NewGuid();
         var checklist = new ProjectDocumentChecklist

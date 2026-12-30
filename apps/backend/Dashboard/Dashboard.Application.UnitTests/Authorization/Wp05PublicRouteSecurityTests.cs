@@ -200,6 +200,7 @@ public class Wp05PublicRouteSecurityTests
     {
         using var db = CreateDb();
         var projectId = Guid.NewGuid();
+        var roundId = Guid.NewGuid();
         var appId = Guid.NewGuid();
 
         db.ProcurementProjects!.Add(new ProcurementProject
@@ -210,10 +211,21 @@ public class Wp05PublicRouteSecurityTests
             Status = "Published",
             ABC = 100_000m
         });
+        db.BiddingRounds!.Add(new BiddingRound
+        {
+            Id = roundId,
+            TenantId = tenantId,
+            ProcurementProjectId = projectId,
+            RoundNumber = 1,
+            Status = ERPEZ.Domain.Enums.BiddingRoundStatus.Active,
+            SnapshotABC = 100_000m
+        });
         db.PublicSupplierApplications!.Add(new PublicSupplierApplication
         {
             Id = appId,
+            TenantId = tenantId,
             ProcurementProjectId = projectId,
+            BiddingRoundId = roundId,
             CompanyName = "Acme Builders Inc.",
             ContactPerson = "Juan Dela Cruz",
             EmailAddress = "juan.delacruz@acmebuilders.ph",
