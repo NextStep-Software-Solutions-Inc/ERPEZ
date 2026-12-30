@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 using ERPEZ.Application.Features.Procurement.BiddingSchedules.Dtos;
 using ERPEZ.Application.Features.Procurement.BiddingSchedules.Queries.GetBiddingScheduleByResolutionId;
 using ERPEZ.Application.Features.Procurement.BiddingSchedules.Services;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using MediatR;
@@ -20,7 +22,9 @@ public record UpdateBiddingMilestoneCommand(
     string EditedBy
 ) : IRequest<ApiResponse<BiddingScheduleResponse>>;
 
-public class UpdateBiddingMilestoneCommandHandler(IUnitOfWork unitOfWork)
+public class UpdateBiddingMilestoneCommandHandler(
+    IUnitOfWork unitOfWork,
+    IBiddingRoundContextValidator? roundContextValidator = null)
     : IRequestHandler<UpdateBiddingMilestoneCommand, ApiResponse<BiddingScheduleResponse>>
 {
     public async Task<ApiResponse<BiddingScheduleResponse>> Handle(
@@ -62,9 +66,29 @@ public class UpdateBiddingMilestoneCommandHandler(IUnitOfWork unitOfWork)
             return ApiResponse<BiddingScheduleResponse>.Fail("Invalid override date format. Expected YYYY-MM-DD.");
         }
 
-        var allMilestones = (await unitOfWork.BiddingActivityScheduleRepository
-            .FindAllAsync(s => s.BACResolutionId == bacResolutionId, cancellationToken))
-            .OrderBy(s => s.MilestoneOrder).ToList();
+        if (targetMilestone.BiddingRoundId.HasValue && unitOfWork.BiddingRoundRepository != null)
+        {
+            var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+            await validator.ResolveAndValidateAsync(
+                targetMilestone.ProcurementProjectId,
+                targetMilestone.BiddingRoundId.Value,
+                BiddingRoundStageRequirement.DraftOrActive,
+                cancellationToken);
+        }
+
+        // Phase A.2.1b (C-3): Include the target round's bidding milestones AND the resolution's project-level
+        // post-award milestones (BiddingRoundId == null) so cascade updates stay synchronized without crossing rounds.
+        var resolutionMilestones = await unitOfWork.BiddingActivityScheduleRepository
+            .FindAllAsync(s => s.BACResolutionId == bacResolutionId && !s.IsDeleted, cancellationToken);
+        var groupRoundId = targetMilestone.BiddingRoundId
+            ?? resolutionMilestones.FirstOrDefault(m => m.BiddingRoundId.HasValue)?.BiddingRoundId;
+
+        var allMilestones = resolutionMilestones
+            .Where(s => groupRoundId == null
+                ? s.BiddingRoundId == null
+                : (s.BiddingRoundId == groupRoundId || s.BiddingRoundId == null))
+            .OrderBy(s => s.MilestoneOrder)
+            .ToList();
 
         int targetIndex = allMilestones.FindIndex(m => m.Id == request.MilestoneId);
         if (targetIndex < 0)

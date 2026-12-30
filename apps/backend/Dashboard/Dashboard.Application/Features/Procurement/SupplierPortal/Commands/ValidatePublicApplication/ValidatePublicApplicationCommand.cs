@@ -23,5 +23,6 @@ public record ValidatePublicApplicationCommand(
     decimal? BidSecurityAmount = null,
     string? BidSecurityNumber = null,
     int? BidSecurityValidityDays = null,
-    List<PublicItemBidDto>? ItemBids = null
+    List<PublicItemBidDto>? ItemBids = null,
+    Guid? BiddingRoundId = null
 ) : IRequest<ApiResponse<bool>>;

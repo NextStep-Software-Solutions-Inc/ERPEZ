@@ -3,6 +3,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
 using ERPEZ.Domain.Entities.Procurement;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -14,20 +16,28 @@ namespace ERPEZ.Application.Features.Procurement.BidEvaluations.Commands.CreateB
 
 public class CreateBiddingAwardRecommendationCommandHandler(
     IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    IBiddingRoundContextValidator? roundContextValidator = null)
     : IRequestHandler<CreateBiddingAwardRecommendationCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(CreateBiddingAwardRecommendationCommand command, CancellationToken cancellationToken)
     {
-        // 1. Validate project exists
+        // 1. Validate project and active bidding round
         var project = await unitOfWork.ProcurementProjectRepository
             .GetByIdAsync(command.ProjectId, cancellationToken)
             ?? throw new NotFoundException("Procurement project not found.");
 
-        // 2. Validate evaluation exists and is completed
+        var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+        var round = await validator.ResolveAndValidateAsync(
+            command.ProjectId,
+            command.BiddingRoundId,
+            BiddingRoundStageRequirement.ActiveOnly,
+            cancellationToken);
+
+        // 2. Validate evaluation exists for this round and is completed
         var evaluation = await unitOfWork.BiddingEvaluationRepository
-            .GetByProjectIdWithDetailsAsync(command.ProjectId, cancellationToken)
-            ?? throw new NotFoundException("No bid evaluation found for this project.");
+            .GetByRoundIdWithDetailsAsync(command.ProjectId, round.Id, cancellationToken)
+            ?? throw new NotFoundException("No bid evaluation found for this bidding round.");
 
         if (!string.Equals(evaluation.Status, "Completed", StringComparison.OrdinalIgnoreCase))
         {
@@ -56,9 +66,9 @@ public class CreateBiddingAwardRecommendationCommandHandler(
         var actorName = currentUserService.Name ?? currentUserService.Username ?? "BAC Chairperson";
         var actorId = Guid.TryParse(currentUserService.UserId, out var parsedId) ? parsedId : (Guid?)null;
 
-        // 6. Check existing award recommendations for project
+        // 6. Check existing award recommendations scoped strictly to this BiddingRound
         var existingAwardRecs = await unitOfWork.BiddingAwardRecommendationRepository
-            .FindAllAsync(a => a.ProcurementProjectId == command.ProjectId && !a.IsDeleted, cancellationToken);
+            .FindAllAsync(a => a.ProcurementProjectId == command.ProjectId && a.BiddingRoundId == round.Id && !a.IsDeleted, cancellationToken);
 
         var awardRec = existingAwardRecs.FirstOrDefault();
         if (awardRec == null)
@@ -66,6 +76,7 @@ public class CreateBiddingAwardRecommendationCommandHandler(
             awardRec = new BiddingAwardRecommendation
             {
                 ProcurementProjectId = command.ProjectId,
+                BiddingRoundId = round.Id,
                 WinningSupplierId = evaluatedBid.SupplierId,
                 BiddingPostQualificationId = postQual.Id,
                 AwardedAmount = evaluatedBid.EvaluatedBidPrice,
@@ -93,14 +104,44 @@ public class CreateBiddingAwardRecommendationCommandHandler(
             awardRec.UpdatedBy = actorName;
         }
 
-        // Link with any existing Award BAC Resolution on this project
-        var projectResolutions = await unitOfWork.BACResolutionRepository.FindAllAsync(
-            r => r.ProcurementProjectId == command.ProjectId && !r.IsDeleted,
-            cancellationToken
-        );
-        var awardBacRes = projectResolutions.FirstOrDefault(
-            r => string.Equals(r.ResolutionType, "award-recommendation", StringComparison.OrdinalIgnoreCase)
-        );
+        // Phase A.2.1 (Correction D): Explicit BAC Resolution award association ONLY.
+        // Never assume every "award-recommendation" resolution on the project belongs to this round,
+        // and never silently claim a NULL-round resolution by ProcurementProjectId.
+        BACResolution? awardBacRes = null;
+        if (command.Request.BACResolutionId.HasValue && command.Request.BACResolutionId.Value != Guid.Empty)
+        {
+            var explicitRes = await unitOfWork.BACResolutionRepository
+                .GetByIdAsync(command.Request.BACResolutionId.Value, cancellationToken)
+                ?? throw new NotFoundException("Specified BAC Resolution was not found.");
+
+            if (explicitRes.IsDeleted ||
+                explicitRes.ProcurementProjectId != command.ProjectId ||
+                !string.Equals(explicitRes.ResolutionType, "award-recommendation", StringComparison.OrdinalIgnoreCase) ||
+                explicitRes.BiddingRoundId != round.Id)
+            {
+                throw new FluentValidation.ValidationException(
+                    "The specified BAC Resolution must be an 'award-recommendation' resolution explicitly associated with this project and bidding round.");
+            }
+
+            awardBacRes = explicitRes;
+        }
+        else
+        {
+            var roundResolutions = await unitOfWork.BACResolutionRepository.FindAllAsync(
+                r => r.ProcurementProjectId == command.ProjectId &&
+                     r.BiddingRoundId == round.Id &&
+                     !r.IsDeleted,
+                cancellationToken);
+
+            var matchingAwardResolutions = roundResolutions
+                .Where(r => string.Equals(r.ResolutionType, "award-recommendation", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            if (matchingAwardResolutions.Count == 1)
+            {
+                awardBacRes = matchingAwardResolutions[0];
+            }
+        }
 
         if (awardBacRes != null)
         {

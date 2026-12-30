@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using ERPEZ.Application.Features.Procurement.BiddingSchedules.Dtos;
 using ERPEZ.Application.Features.Procurement.BiddingSchedules.Queries.GetBiddingScheduleByResolutionId;
 using ERPEZ.Application.Features.Procurement.BiddingSchedules.Services;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
 using ERPEZ.Domain.Entities.Procurement;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -18,10 +20,13 @@ public record GenerateBiddingScheduleCommand(
     string BacResolutionNumber,
     string IbPostingDate,
     string ProcurementCategory,
-    string CreatedBy
+    string CreatedBy,
+    Guid? BiddingRoundId = null
 ) : IRequest<ApiResponse<BiddingScheduleResponse>>;
 
-public class GenerateBiddingScheduleCommandHandler(IUnitOfWork unitOfWork)
+public class GenerateBiddingScheduleCommandHandler(
+    IUnitOfWork unitOfWork,
+    IBiddingRoundContextValidator? roundContextValidator = null)
     : IRequestHandler<GenerateBiddingScheduleCommand, ApiResponse<BiddingScheduleResponse>>
 {
     public async Task<ApiResponse<BiddingScheduleResponse>> Handle(
@@ -40,8 +45,28 @@ public class GenerateBiddingScheduleCommandHandler(IUnitOfWork unitOfWork)
             return ApiResponse<BiddingScheduleResponse>.Fail($"BAC Resolution '{request.BacResolutionId}' not found.");
         }
 
-        var existingSchedules = await unitOfWork.BiddingActivityScheduleRepository
-            .FindAllAsync(s => s.BACResolutionId == bacResolution.Id || s.ProcurementProjectId == bacResolution.ProcurementProjectId, cancellationToken);
+        var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+        BiddingRound? validatedRound = null;
+        if (unitOfWork.BiddingRoundRepository != null)
+        {
+            var existingRounds = await unitOfWork.BiddingRoundRepository
+                .GetByProjectIdAsync(bacResolution.ProcurementProjectId, cancellationToken);
+
+            if (request.BiddingRoundId.HasValue || existingRounds.Count > 0)
+            {
+                validatedRound = await validator.ResolveAndValidateAsync(
+                    bacResolution.ProcurementProjectId,
+                    request.BiddingRoundId,
+                    BiddingRoundStageRequirement.DraftOnly,
+                    cancellationToken);
+            }
+        }
+
+        var existingSchedules = validatedRound != null
+            ? await unitOfWork.BiddingActivityScheduleRepository
+                .FindAllAsync(s => s.ProcurementProjectId == bacResolution.ProcurementProjectId && s.BiddingRoundId == validatedRound.Id && !s.IsDeleted, cancellationToken)
+            : await unitOfWork.BiddingActivityScheduleRepository
+                .FindAllAsync(s => (s.BACResolutionId == bacResolution.Id || s.ProcurementProjectId == bacResolution.ProcurementProjectId) && !s.IsDeleted, cancellationToken);
 
         if (existingSchedules.Count > 0)
         {
@@ -71,28 +96,30 @@ public class GenerateBiddingScheduleCommandHandler(IUnitOfWork unitOfWork)
 
         var newMilestones = new List<BiddingActivitySchedule>();
 
-        // Phase A.1.1: Hold parent ProcurementProject FOR UPDATE lock inside an explicit DB transaction
-        // across EnsureRound1Async + milestone inserts + SaveChangesAsync to prevent duplicate Round 1 creation.
+        // Phase A.1.1 / A.2.1: Hold parent ProcurementProject FOR UPDATE lock inside an explicit DB transaction
+        // when provisioning Round 1 on legacy projects without rounds yet.
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
-            BiddingRound? round1 = null;
-            if (unitOfWork.BiddingRoundRepository != null && unitOfWork.ProcurementProjectRepository != null)
+            BiddingRound? targetRound = validatedRound;
+            if (targetRound == null && unitOfWork.BiddingRoundRepository != null && unitOfWork.ProcurementProjectRepository != null)
             {
                 var project = await unitOfWork.ProcurementProjectRepository.GetByIdAsync(bacResolution.ProcurementProjectId, cancellationToken);
                 if (project != null)
                 {
-                    round1 = await unitOfWork.BiddingRoundRepository.EnsureRound1Async(project, cancellationToken);
+                    targetRound = await unitOfWork.BiddingRoundRepository.EnsureRound1Async(project, cancellationToken);
                 }
             }
 
             foreach (var (actType, computedDate) in computed)
             {
                 var dateTime = DateTime.SpecifyKind(computedDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
+                var isPostAward = validator.IsPostAwardSystemRole(actType.SystemRole);
 
                 var entity = new BiddingActivitySchedule
                 {
                     ProcurementProjectId = bacResolution.ProcurementProjectId,
-                    BiddingRoundId = round1?.Id,
+                    BiddingRoundId = isPostAward ? null : targetRound?.Id,
+                    BiddingRound = isPostAward ? null : targetRound,
                     ProcurementActivityTypeId = actType.Id,
                     BACResolutionId = bacResolution.Id,
                     StartDate = dateTime,

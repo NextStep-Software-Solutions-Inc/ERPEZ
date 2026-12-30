@@ -3,6 +3,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -13,7 +15,8 @@ namespace ERPEZ.Application.Features.Procurement.BidEvaluations.Commands.LogPost
 
 public class LogPostQualificationDocsReceivedCommandHandler(
     IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    IBiddingRoundContextValidator? roundContextValidator = null)
     : IRequestHandler<LogPostQualificationDocsReceivedCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(LogPostQualificationDocsReceivedCommand command, CancellationToken cancellationToken)
@@ -22,9 +25,16 @@ public class LogPostQualificationDocsReceivedCommandHandler(
             .GetByIdAsync(command.ProjectId, cancellationToken)
             ?? throw new NotFoundException("Procurement project not found.");
 
+        var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+        var round = await validator.ResolveAndValidateAsync(
+            command.ProjectId,
+            command.BiddingRoundId,
+            BiddingRoundStageRequirement.ActiveOnly,
+            cancellationToken);
+
         var evaluation = await unitOfWork.BiddingEvaluationRepository
-            .GetByProjectIdWithDetailsAsync(command.ProjectId, cancellationToken)
-            ?? throw new NotFoundException("No bid evaluation found for this project.");
+            .GetByRoundIdWithDetailsAsync(command.ProjectId, round.Id, cancellationToken)
+            ?? throw new NotFoundException("No bid evaluation found for this bidding round.");
 
         var evaluatedBid = evaluation.EvaluatedBids
             .FirstOrDefault(b => b.Id == command.Request.BiddingEvaluatedBidId && !b.IsDeleted)

@@ -4,6 +4,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using ERPEZ.Application.Features.Procurement.BiddingSchedules.Dtos;
 using ERPEZ.Application.Features.Procurement.BiddingSchedules.Queries.GetBiddingScheduleByResolutionId;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using MediatR;
@@ -17,7 +19,9 @@ public record SetMilestoneCompletionCommand(
     string UpdatedBy
 ) : IRequest<ApiResponse<BiddingScheduleResponse>>;
 
-public class SetMilestoneCompletionCommandHandler(IUnitOfWork unitOfWork)
+public class SetMilestoneCompletionCommandHandler(
+    IUnitOfWork unitOfWork,
+    IBiddingRoundContextValidator? roundContextValidator = null)
     : IRequestHandler<SetMilestoneCompletionCommand, ApiResponse<BiddingScheduleResponse>>
 {
     public async Task<ApiResponse<BiddingScheduleResponse>> Handle(
@@ -42,6 +46,25 @@ public class SetMilestoneCompletionCommandHandler(IUnitOfWork unitOfWork)
             return ApiResponse<BiddingScheduleResponse>.Fail("Milestones can only be marked complete on a confirmed or locked schedule.");
         }
 
+        // Phase A.2.1 (Correction A): Bidding-round execution milestones require an Active BiddingRound;
+        // post-award project milestones (NoticeOfAward, ContractSigning, NoticeToProceed) and non-competitive
+        // schedules (BiddingRoundId == null) are governed by project execution rules, NOT Active round status.
+        var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+        if (targetMilestone.BiddingRoundId.HasValue && unitOfWork.BiddingRoundRepository != null)
+        {
+            var activityType = await unitOfWork.ProcurementActivityTypeRepository
+                .GetByIdAsync(targetMilestone.ProcurementActivityTypeId, cancellationToken);
+
+            if (!validator.IsPostAwardSystemRole(activityType?.SystemRole))
+            {
+                await validator.ResolveAndValidateAsync(
+                    targetMilestone.ProcurementProjectId,
+                    targetMilestone.BiddingRoundId.Value,
+                    BiddingRoundStageRequirement.ActiveOnly,
+                    cancellationToken);
+            }
+        }
+
         targetMilestone.CompletedAt = request.Completed ? DateTime.UtcNow : null;
         targetMilestone.CompletedBy = request.Completed ? request.UpdatedBy : null;
         targetMilestone.Status = request.Completed ? "Completed" : "Pending";
@@ -52,9 +75,18 @@ public class SetMilestoneCompletionCommandHandler(IUnitOfWork unitOfWork)
         var bacResolutionId = targetMilestone.BACResolutionId!.Value;
         var bacResolution = await unitOfWork.BACResolutionRepository.GetByIdAsync(bacResolutionId, cancellationToken);
 
-        var allMilestones = (await unitOfWork.BiddingActivityScheduleRepository
-            .FindAllAsync(s => s.BACResolutionId == bacResolutionId, cancellationToken))
-            .OrderBy(s => s.MilestoneOrder).ToList();
+        // Phase A.2.1b (C-3): Return the full schedule group (round milestones + project-level post-award milestones).
+        var resolutionMilestones = await unitOfWork.BiddingActivityScheduleRepository
+            .FindAllAsync(s => s.BACResolutionId == bacResolutionId && !s.IsDeleted, cancellationToken);
+        var groupRoundId = targetMilestone.BiddingRoundId
+            ?? resolutionMilestones.FirstOrDefault(m => m.BiddingRoundId.HasValue)?.BiddingRoundId;
+
+        var allMilestones = resolutionMilestones
+            .Where(s => groupRoundId == null
+                ? s.BiddingRoundId == null
+                : (s.BiddingRoundId == groupRoundId || s.BiddingRoundId == null))
+            .OrderBy(s => s.MilestoneOrder)
+            .ToList();
 
         var response = GetBiddingScheduleByResolutionIdQueryHandler.MapToResponse(bacResolution!, allMilestones, allMilestones[0]);
         return ApiResponse<BiddingScheduleResponse>.Success(response, "Milestone completion status updated.");

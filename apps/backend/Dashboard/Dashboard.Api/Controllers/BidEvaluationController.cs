@@ -32,24 +32,25 @@ public class BidEvaluationController(ISender mediator) : ControllerBase
     [HttpPost("submissions")]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> SubmitBiddingPackage(Guid projectId, [FromBody] SubmitBiddingPackageRequest request)
+    public async Task<IActionResult> SubmitBiddingPackage(Guid projectId, [FromBody] SubmitBiddingPackageRequest request, [FromQuery] Guid? biddingRoundId = null)
     {
         var result = await mediator.Send(new SubmitBiddingPackageCommand 
         { 
             ProjectId = projectId, 
+            BiddingRoundId = biddingRoundId,
             Request = request 
         });
         return result.Succeeded ? Ok(result) : BadRequest(result);
     }
 
     /// <summary>
-    /// Get all submitted bidding packages for a project
+    /// Get all submitted bidding packages for a project round
     /// </summary>
     [HttpGet("submissions")]
     [ProducesResponseType(typeof(ApiResponse<List<BiddingSubmissionResponse>>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetBiddingSubmissions(Guid projectId)
+    public async Task<IActionResult> GetBiddingSubmissions(Guid projectId, [FromQuery] Guid? biddingRoundId = null)
     {
-        var result = await mediator.Send(new GetProjectBiddingSubmissionsQuery(projectId));
+        var result = await mediator.Send(new GetProjectBiddingSubmissionsQuery(projectId, biddingRoundId));
         return Ok(result);
     }
 
@@ -59,25 +60,26 @@ public class BidEvaluationController(ISender mediator) : ControllerBase
     [HttpPost("opening")]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> RecordBidOpening(Guid projectId, [FromBody] RecordBidOpeningRequest request)
+    public async Task<IActionResult> RecordBidOpening(Guid projectId, [FromBody] RecordBidOpeningRequest request, [FromQuery] Guid? biddingRoundId = null)
     {
         var result = await mediator.Send(new RecordBidOpeningCommand 
         { 
             ProjectId = projectId, 
+            BiddingRoundId = biddingRoundId,
             Request = request 
         });
         return result.Succeeded ? Ok(result) : BadRequest(result);
     }
 
     /// <summary>
-    /// Get the authoritative bid evaluation and ranked bidders for a project
+    /// Get the authoritative bid evaluation and ranked bidders for a project round
     /// </summary>
     [HttpGet("evaluation")]
     [ProducesResponseType(typeof(ApiResponse<BiddingEvaluationResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetProjectBidEvaluation(Guid projectId)
+    public async Task<IActionResult> GetProjectBidEvaluation(Guid projectId, [FromQuery] Guid? biddingRoundId = null)
     {
-        var result = await mediator.Send(new GetProjectBidEvaluationQuery(projectId));
+        var result = await mediator.Send(new GetProjectBidEvaluationQuery(projectId, biddingRoundId));
         return result.Succeeded ? Ok(result) : NotFound(result);
     }
 
@@ -87,11 +89,12 @@ public class BidEvaluationController(ISender mediator) : ControllerBase
     [HttpPost("evaluation")]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> EvaluateProjectBids(Guid projectId, [FromBody] EvaluateProjectBidsRequest request)
+    public async Task<IActionResult> EvaluateProjectBids(Guid projectId, [FromBody] EvaluateProjectBidsRequest request, [FromQuery] Guid? biddingRoundId = null)
     {
         var result = await mediator.Send(new EvaluateProjectBidsCommand 
         { 
             ProjectId = projectId, 
+            BiddingRoundId = biddingRoundId,
             Request = request 
         });
         return result.Succeeded ? Ok(result) : BadRequest(result);
@@ -103,11 +106,12 @@ public class BidEvaluationController(ISender mediator) : ControllerBase
     [HttpPost("evaluation/notice")]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> SendPostQualificationNotice(Guid projectId, [FromBody] SendPostQualificationNoticeRequest request)
+    public async Task<IActionResult> SendPostQualificationNotice(Guid projectId, [FromBody] SendPostQualificationNoticeRequest request, [FromQuery] Guid? biddingRoundId = null)
     {
         var result = await mediator.Send(new SendPostQualificationNoticeCommand 
         { 
             ProjectId = projectId, 
+            BiddingRoundId = biddingRoundId,
             Request = request 
         });
         return result.Succeeded ? Ok(result) : BadRequest(result);
@@ -119,11 +123,12 @@ public class BidEvaluationController(ISender mediator) : ControllerBase
     [HttpPost("evaluation/docs-received")]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> LogPostQualificationDocsReceived(Guid projectId, [FromBody] LogPostQualificationDocsReceivedRequest request)
+    public async Task<IActionResult> LogPostQualificationDocsReceived(Guid projectId, [FromBody] LogPostQualificationDocsReceivedRequest request, [FromQuery] Guid? biddingRoundId = null)
     {
         var result = await mediator.Send(new LogPostQualificationDocsReceivedCommand 
         { 
             ProjectId = projectId, 
+            BiddingRoundId = biddingRoundId,
             Request = request 
         });
         return result.Succeeded ? Ok(result) : BadRequest(result);
@@ -135,11 +140,12 @@ public class BidEvaluationController(ISender mediator) : ControllerBase
     [HttpPost("evaluation/post-qual-result")]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> RecordPostQualificationResult(Guid projectId, [FromBody] RecordPostQualificationResultRequest request)
+    public async Task<IActionResult> RecordPostQualificationResult(Guid projectId, [FromBody] RecordPostQualificationResultRequest request, [FromQuery] Guid? biddingRoundId = null)
     {
         var result = await mediator.Send(new RecordPostQualificationResultCommand 
         { 
             ProjectId = projectId, 
+            BiddingRoundId = biddingRoundId,
             Request = request 
         });
         return result.Succeeded ? Ok(result) : BadRequest(result);
@@ -151,11 +157,12 @@ public class BidEvaluationController(ISender mediator) : ControllerBase
     [HttpPost("evaluation/recommend-award")]
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> CreateBiddingAwardRecommendation(Guid projectId, [FromBody] CreateBiddingAwardRecommendationRequest request)
+    public async Task<IActionResult> CreateBiddingAwardRecommendation(Guid projectId, [FromBody] CreateBiddingAwardRecommendationRequest request, [FromQuery] Guid? biddingRoundId = null)
     {
         var result = await mediator.Send(new CreateBiddingAwardRecommendationCommand 
         { 
             ProjectId = projectId, 
+            BiddingRoundId = biddingRoundId,
             Request = request 
         });
         return result.Succeeded ? Ok(result) : BadRequest(result);

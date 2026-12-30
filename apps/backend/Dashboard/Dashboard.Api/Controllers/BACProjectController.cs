@@ -51,14 +51,15 @@ public class BACProjectController(ISender mediator) : ControllerBase
     [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<BiddingScheduleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> GenerateSchedule(Guid resolutionId, [FromBody] GenerateScheduleApiRequest request)
+    public async Task<IActionResult> GenerateSchedule(Guid resolutionId, [FromBody] GenerateScheduleApiRequest request, [FromQuery] Guid? biddingRoundId = null)
     {
         var command = new GenerateBiddingScheduleCommand(
             resolutionId,
             request.BacResolutionNumber ?? string.Empty,
             request.IbPostingDate,
             request.ProcurementCategory,
-            request.CreatedBy ?? "current-user"
+            request.CreatedBy ?? "current-user",
+            biddingRoundId
         );
         var result = await mediator.Send(command);
         return result.Succeeded ? Ok(result) : BadRequest(result);
@@ -68,13 +69,14 @@ public class BACProjectController(ISender mediator) : ControllerBase
     [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<BiddingScheduleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> RegenerateSchedule(Guid resolutionId, [FromBody] RegenerateScheduleApiRequest request)
+    public async Task<IActionResult> RegenerateSchedule(Guid resolutionId, [FromBody] RegenerateScheduleApiRequest request, [FromQuery] Guid? biddingRoundId = null)
     {
         var command = new RegenerateBiddingScheduleCommand(
             resolutionId,
             request.IbPostingDate,
             request.ProcurementCategory,
-            request.CreatedBy ?? "current-user"
+            request.CreatedBy ?? "current-user",
+            biddingRoundId
         );
         var result = await mediator.Send(command);
         return result.Succeeded ? Ok(result) : BadRequest(result);
@@ -84,9 +86,9 @@ public class BACProjectController(ISender mediator) : ControllerBase
     [HasPermission(Permissions.Procurement.bacManage)]
     [ProducesResponseType(typeof(ApiResponse<BiddingScheduleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> GetScheduleByResolutionId(Guid resolutionId)
+    public async Task<IActionResult> GetScheduleByResolutionId(Guid resolutionId, [FromQuery] Guid? biddingRoundId = null)
     {
-        var result = await mediator.Send(new GetBiddingScheduleByResolutionIdQuery(resolutionId));
+        var result = await mediator.Send(new GetBiddingScheduleByResolutionIdQuery(resolutionId, biddingRoundId));
         return result.Succeeded ? Ok(result) : BadRequest(result);
     }
 
@@ -243,9 +245,9 @@ public class BACProjectController(ISender mediator) : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<Guid>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [HasPermission(Permissions.Procurement.bacManage)]
-    public async Task<IActionResult> CreateSchedule(Guid id, [FromBody] CreateBiddingActivityScheduleRequest request)
+    public async Task<IActionResult> CreateSchedule(Guid id, [FromBody] CreateBiddingActivityScheduleRequest request, [FromQuery] Guid? biddingRoundId = null)
     {
-        var result = await mediator.Send(new CreateBiddingActivityScheduleCommand { ProjectId = id, ScheduleRequest = request });
+        var result = await mediator.Send(new CreateBiddingActivityScheduleCommand { ProjectId = id, BiddingRoundId = biddingRoundId, ScheduleRequest = request });
         return result.Succeeded ? Ok(result) : BadRequest(result);
     }
 
@@ -367,9 +369,9 @@ public class BACProjectController(ISender mediator) : ControllerBase
     [ProducesResponseType(typeof(ApiResponse<Unit>), StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [HasPermission(Permissions.Procurement.bacManage)]
-    public async Task<IActionResult> PostProjectToPortal(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> PostProjectToPortal(Guid id, CancellationToken cancellationToken, [FromQuery] Guid? biddingRoundId = null)
     {
-        var result = await mediator.Send(new PostProcurementProjectToPublicPortalCommand(id), cancellationToken);
+        var result = await mediator.Send(new PostProcurementProjectToPublicPortalCommand(id, biddingRoundId), cancellationToken);
         return result.Succeeded ? Ok(result) : BadRequest(result);
     }
 
@@ -379,9 +381,9 @@ public class BACProjectController(ISender mediator) : ControllerBase
     [HttpGet("projects/{projectId}/applications")]
     [ProducesResponseType(typeof(ApiResponse<List<ERPEZ.Application.Features.Procurement.Projects.Queries.GetProjectSupplierApplications.ProjectSupplierApplicationDto>>), StatusCodes.Status200OK)]
     [HasPermission(Permissions.Procurement.bacManage)]
-    public async Task<IActionResult> GetProjectApplications(Guid projectId)
+    public async Task<IActionResult> GetProjectApplications(Guid projectId, [FromQuery] Guid? biddingRoundId = null)
     {
-        var result = await mediator.Send(new ERPEZ.Application.Features.Procurement.Projects.Queries.GetProjectSupplierApplications.GetProjectSupplierApplicationsQuery(projectId));
+        var result = await mediator.Send(new ERPEZ.Application.Features.Procurement.Projects.Queries.GetProjectSupplierApplications.GetProjectSupplierApplicationsQuery(projectId, biddingRoundId));
         return Ok(result);
     }
 

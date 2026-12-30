@@ -114,15 +114,23 @@ public class ValidatePublicApplicationCommandHandler(IUnitOfWork unitOfWork)
         }
 
         // ── 2. PROCUREMENT PROJECT VALIDATION ────────────────────────────────────
-        var isPubliclyVisible = project.BiddingDocument is not null
-            ? project.BiddingDocument.Status == "Posted"
-            : allowedFallbackStatuses.Contains(project.Status);
+        var roundValidator = new ERPEZ.Application.Services.BiddingRoundContextValidator(unitOfWork);
+        var hasRounds = project.BiddingRounds.Any(r => !r.IsDeleted);
+        var isCompetitive = roundValidator.IsCompetitiveBiddingMode(project.ProcurementMode?.Name);
+        var activeRound = (request.BiddingRoundId.HasValue || hasRounds || isCompetitive)
+            ? await roundValidator.ResolveForPublicPortalAsync(request.ProjectId, request.BiddingRoundId, cancellationToken)
+            : null;
+
+        var isPubliclyVisible = ERPEZ.Application.Services.BiddingRoundContextValidator.IsPubliclyVisibleForPortal(
+            project, activeRound, isCompetitive, allowedFallbackStatuses);
 
         if (!isPubliclyVisible)
             throw new ForbiddenException("This project is not currently accepting public applications.");
 
         var submissionSchedule = project.BiddingActivitySchedules
-            .FirstOrDefault(s => s.ProcurementActivityType?.SystemRole == ProcurementActivitySystemRole.SubmissionOpeningOfBids);
+            .FirstOrDefault(s => !s.IsDeleted &&
+                                 s.ProcurementActivityType?.SystemRole == ProcurementActivitySystemRole.SubmissionOpeningOfBids &&
+                                 (activeRound == null || s.BiddingRoundId == activeRound.Id));
 
         var submissionDeadline = submissionSchedule != null
             ? (submissionSchedule.EndDate != default ? submissionSchedule.EndDate : submissionSchedule.StartDate)
@@ -149,10 +157,13 @@ public class ValidatePublicApplicationCommandHandler(IUnitOfWork unitOfWork)
         if (missingItems.Count != 0)
             throw new FluentValidation.ValidationException("Missing required documents. Please upload all required checklist items.");
 
-        // Duplicate submission guard
+        // Duplicate submission guard (explicitly tenant-scoped for anonymous portal requests)
         var trimmedTin = request.TinNumber?.Trim() ?? string.Empty;
-        var isDuplicate = await unitOfWork.PublicSupplierApplicationRepository
-            .ExistsAsync(request.ProjectId, trimmedTin, cancellationToken);
+        var isDuplicate = activeRound != null
+            ? await unitOfWork.PublicSupplierApplicationRepository
+                .ExistsInRoundAsync(project.TenantId, activeRound.Id, trimmedTin, cancellationToken)
+            : await unitOfWork.PublicSupplierApplicationRepository
+                .ExistsWithoutRoundAsync(project.TenantId, request.ProjectId, trimmedTin, cancellationToken);
 
         if (isDuplicate)
             throw new FluentValidation.ValidationException("An application with this TIN number has already been submitted for this project.");
@@ -164,11 +175,12 @@ public class ValidatePublicApplicationCommandHandler(IUnitOfWork unitOfWork)
         if (supplier != null && supplier.IsBlocked)
             throw new ForbiddenException("This supplier has been suspended or blacklisted.");
 
-        // ABC ceiling check
-        if (request.ProposedBidAmount.HasValue && project.ABC > 0)
+        // ABC ceiling check (using round SnapshotABC when available)
+        var effectiveAbc = activeRound?.SnapshotABC ?? project.ABC;
+        if (request.ProposedBidAmount.HasValue && effectiveAbc > 0)
         {
             var roundedProposed = Math.Round(request.ProposedBidAmount.Value, 2, MidpointRounding.AwayFromZero);
-            var roundedAbc = Math.Round(project.ABC, 2, MidpointRounding.AwayFromZero);
+            var roundedAbc = Math.Round(effectiveAbc, 2, MidpointRounding.AwayFromZero);
             if (roundedProposed > roundedAbc)
             {
                 throw new FluentValidation.ValidationException(

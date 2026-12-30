@@ -8,6 +8,8 @@ public class BiddingSubmissionResponse
 {
     public Guid Id { get; set; }
     public Guid ProcurementProjectId { get; set; }
+    public Guid BiddingRoundId { get; set; }
+    public int RoundNumber { get; set; }
     public Guid SupplierId { get; set; }
     public string SupplierName { get; set; } = string.Empty;
     public string? TinNumber { get; set; }
@@ -97,6 +99,8 @@ public class BiddingEvaluationResponse
 {
     public Guid Id { get; set; }
     public Guid ProcurementProjectId { get; set; }
+    public Guid BiddingRoundId { get; set; }
+    public int RoundNumber { get; set; }
     public string ProjectName { get; set; } = string.Empty;
     public decimal ABC { get; set; }
     public string AwardCriterion { get; set; } = string.Empty;
@@ -115,6 +119,7 @@ public class BiddingAwardRecommendationResponse
 {
     public Guid Id { get; set; }
     public Guid ProcurementProjectId { get; set; }
+    public Guid BiddingRoundId { get; set; }
     public Guid WinningSupplierId { get; set; }
     public string WinningSupplierName { get; set; } = string.Empty;
     public Guid BiddingPostQualificationId { get; set; }

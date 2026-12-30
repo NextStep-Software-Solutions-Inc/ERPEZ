@@ -284,7 +284,8 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
             request.BidSecurityAmount,
             request.BidSecurityNumber,
             request.BidSecurityValidityDays,
-            request.ItemBids
+            request.ItemBids,
+            request.BiddingRoundId
         );
 
         var result = await mediator.Send(command);
@@ -316,8 +317,12 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
             if (project != null)
             {
                 string[] allowedFallbackStatuses = ["Open", "ClosingSoon", "Published", "ROUTED_TO_PORTAL", "Active", "Posted"];
-                var isProjectPublic = project.BiddingDocument is not null
-                    ? project.BiddingDocument.Status == "Posted"
+                var activeRound = project.BiddingRounds.FirstOrDefault(r => !r.IsDeleted && r.Status == BiddingRoundStatus.Active);
+                var roundBiddingDoc = activeRound != null
+                    ? project.BiddingDocuments.FirstOrDefault(d => !d.IsDeleted && d.BiddingRoundId == activeRound.Id)
+                    : project.BiddingDocuments.FirstOrDefault(d => !d.IsDeleted);
+                var isProjectPublic = roundBiddingDoc is not null
+                    ? roundBiddingDoc.Status == "Posted"
                     : allowedFallbackStatuses.Contains(project.Status);
 
                 if (isProjectPublic && project.ConsolidatedPRId != null)
@@ -493,7 +498,8 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
             request.BidSecurityAmount,
             request.BidSecurityNumber,
             request.BidSecurityValidityDays,
-            request.ItemBids
+            request.ItemBids,
+            request.BiddingRoundId
         );
 
         var result = await mediator.Send(command);

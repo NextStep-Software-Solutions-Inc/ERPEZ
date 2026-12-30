@@ -27,9 +27,13 @@ public class GetBidNoticeDownloadUrlQueryHandler(IUnitOfWork unitOfWork)
         if (unpublishedOrClosedStatuses.Contains(project.Status ?? string.Empty))
             throw new ForbiddenException("Bid notice documents are not available for unpublished, closed, or cancelled projects.");
 
-        var isPubliclyVisible = project.BiddingDocument is not null
-            ? string.Equals(project.BiddingDocument.Status, "Posted", StringComparison.OrdinalIgnoreCase)
-            : allowedPublicStatuses.Contains(project.Status, StringComparer.OrdinalIgnoreCase);
+        var roundValidator = new ERPEZ.Application.Services.BiddingRoundContextValidator(unitOfWork);
+        var isCompetitive = roundValidator.IsCompetitiveBiddingMode(project.ProcurementMode?.Name);
+        var activeRound = project.BiddingRounds
+            .FirstOrDefault(r => !r.IsDeleted && r.Status == ERPEZ.Domain.Enums.BiddingRoundStatus.Active);
+
+        var isPubliclyVisible = ERPEZ.Application.Services.BiddingRoundContextValidator.IsPubliclyVisibleForPortal(
+            project, activeRound, isCompetitive, allowedPublicStatuses);
 
         if (!isPubliclyVisible)
             throw new ForbiddenException("This procurement project has not been published to the public portal.");

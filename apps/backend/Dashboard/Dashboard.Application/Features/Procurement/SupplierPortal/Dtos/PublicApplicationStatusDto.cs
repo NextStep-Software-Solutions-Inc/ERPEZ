@@ -2,9 +2,11 @@
 
 public record PublicApplicationStatusDto
 {
-    public Guid     Id                  { get; init; }
+    public Guid     Id                   { get; init; }
     public Guid     ProcurementProjectId { get; init; }
-    public string   ProjectTitle        { get; init; } = string.Empty;
+    public Guid?    BiddingRoundId       { get; init; }
+    public int?     RoundNumber          { get; init; }
+    public string   ProjectTitle         { get; init; } = string.Empty;
     public string   CompanyName         { get; init; } = string.Empty;
     public string   ContactPerson       { get; init; } = string.Empty;
     public string   EmailAddress        { get; init; } = string.Empty;

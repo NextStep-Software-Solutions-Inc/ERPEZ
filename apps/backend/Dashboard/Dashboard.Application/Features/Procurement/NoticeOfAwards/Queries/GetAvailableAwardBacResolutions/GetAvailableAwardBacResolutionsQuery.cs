@@ -153,11 +153,26 @@ public class GetAvailableAwardBacResolutionsQueryHandler(IUnitOfWork unitOfWork)
 
             if (isBidding)
             {
-                // Authoritative Public Bidding Handshake:
-                // Locate BiddingAwardRecommendation via direct FK or ProjectId
+                // Authoritative Public Bidding Handshake (Phase A.2.1b H-4):
+                // Match via direct FK BiddingAwardRecommendationId or explicit BiddingRoundId.
+                // On multi-round projects, NEVER attach an unlinked NULL-round resolution to another round's award recommendation.
+                var projectAwardRecs = biddingAwardRecs
+                    .Where(a => a.ProcurementProjectId == res.ProcurementProjectId)
+                    .ToList();
+
+                var projectRounds = unitOfWork.BiddingRoundRepository != null
+                    ? await unitOfWork.BiddingRoundRepository.GetByProjectIdAsync(res.ProcurementProjectId, cancellationToken)
+                    : [];
+
+                var isSingleRound1OrNoRounds = projectRounds.Count == 0 ||
+                    (projectRounds.Count == 1 && projectRounds[0].RoundNumber == 1);
+
                 var awardRec = res.BiddingAwardRecommendationId.HasValue
-                    ? biddingAwardRecs.FirstOrDefault(a => a.Id == res.BiddingAwardRecommendationId.Value)
-                    : biddingAwardRecs.FirstOrDefault(a => a.ProcurementProjectId == res.ProcurementProjectId);
+                    ? projectAwardRecs.FirstOrDefault(a => a.Id == res.BiddingAwardRecommendationId.Value &&
+                        (!res.BiddingRoundId.HasValue || a.BiddingRoundId == res.BiddingRoundId.Value))
+                    : res.BiddingRoundId.HasValue
+                        ? projectAwardRecs.FirstOrDefault(a => a.BiddingRoundId == res.BiddingRoundId.Value)
+                        : (isSingleRound1OrNoRounds && projectAwardRecs.Count == 1 ? projectAwardRecs[0] : null);
 
                 if (awardRec != null)
                 {
@@ -169,6 +184,14 @@ public class GetAvailableAwardBacResolutionsQueryHandler(IUnitOfWork unitOfWork)
                 }
                 else
                 {
+                    // Phase A.2.1c (NEW-4c): Never associate a round-scoped or multi-round competitive resolution
+                    // with an unrelated project-level AOB. Only allow AOB fallback for unlinked legacy resolutions
+                    // on zero-round or single-Round-1 projects.
+                    if (res.BiddingRoundId.HasValue || res.BiddingAwardRecommendationId.HasValue || !isSingleRound1OrNoRounds)
+                    {
+                        continue;
+                    }
+
                     // Fallback to AOB mapping only if an authoritative AOB awarded item exists
                     var mapping = aobMappings.FirstOrDefault(m => m.ProcurementProjectId == res.ProcurementProjectId);
                     var aob = mapping != null ? aobs.FirstOrDefault(a => a.Id == mapping.AOBId) : null;

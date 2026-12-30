@@ -22,7 +22,8 @@ public record SubmitPublicApplicationCommand(
     decimal? BidSecurityAmount = null,
     string? BidSecurityNumber = null,
     int? BidSecurityValidityDays = null,
-    List<PublicItemBidDto>? ItemBids = null
+    List<PublicItemBidDto>? ItemBids = null,
+    Guid? BiddingRoundId = null
 ) : IRequest<ApiResponse<Guid>>;
 
 public record ApplicationDocumentUploadItem(Guid ChecklistItemId, Guid FileId, string? UploadToken = null);

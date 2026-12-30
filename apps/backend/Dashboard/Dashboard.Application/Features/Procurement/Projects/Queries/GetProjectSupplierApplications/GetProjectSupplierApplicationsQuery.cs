@@ -1,4 +1,5 @@
 using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
 using ERPEZ.Domain.Entities.Procurement;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -7,12 +8,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERPEZ.Application.Features.Procurement.Projects.Queries.GetProjectSupplierApplications;
 
-public record GetProjectSupplierApplicationsQuery(Guid ProjectId) : IRequest<ApiResponse<List<ProjectSupplierApplicationDto>>>;
+public record GetProjectSupplierApplicationsQuery(Guid ProjectId, Guid? BiddingRoundId = null) : IRequest<ApiResponse<List<ProjectSupplierApplicationDto>>>;
 
 public record ProjectSupplierApplicationDto
 {
     public Guid Id { get; init; }
     public Guid ProjectId { get; init; }
+    public Guid? BiddingRoundId { get; init; }
+    public int? RoundNumber { get; init; }
     public string Source { get; init; } = "PublicPortal"; // "PublicPortal" or "InternalRFQ"
     public string SupplierName { get; init; } = string.Empty;
     public string? SupplierCategory { get; init; }
@@ -68,7 +71,8 @@ public record SupplierBidItemDto
 
 public class GetProjectSupplierApplicationsQueryHandler(
     IUnitOfWork unitOfWork,
-    IEnvelopeConfidentialityGuard? envelopeConfidentialityGuard = null)
+    IEnvelopeConfidentialityGuard? envelopeConfidentialityGuard = null,
+    IBiddingRoundContextValidator? roundContextValidator = null)
     : IRequestHandler<GetProjectSupplierApplicationsQuery, ApiResponse<List<ProjectSupplierApplicationDto>>>
 {
     public async Task<ApiResponse<List<ProjectSupplierApplicationDto>>> Handle(
@@ -78,19 +82,49 @@ public class GetProjectSupplierApplicationsQueryHandler(
             .Include(p => p.ConsolidatedPR)
             .FirstOrDefaultAsync(p => p.Id == request.ProjectId, cancellationToken);
 
-        // 1. Fetch Public Portal Applications
-        var publicApplications = await unitOfWork.PublicSupplierApplicationRepository.Query()
+        BiddingRound? targetRound = null;
+        if (unitOfWork.BiddingRoundRepository != null)
+        {
+            var rounds = await unitOfWork.BiddingRoundRepository.GetByProjectIdAsync(request.ProjectId, cancellationToken);
+            if (request.BiddingRoundId.HasValue || rounds.Count > 0)
+            {
+                var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+                targetRound = await validator.ResolveAndValidateAsync(
+                    request.ProjectId,
+                    request.BiddingRoundId,
+                    BiddingRoundStageRequirement.ReadOnly,
+                    cancellationToken);
+            }
+        }
+
+        // 1. Fetch Public Portal Applications (round-scoped when targetRound is resolved)
+        var publicAppQuery = unitOfWork.PublicSupplierApplicationRepository.Query()
+            .Include(a => a.BiddingRound)
             .Include(a => a.UploadedDocuments)
                 .ThenInclude(d => d.ChecklistItem)
                     .ThenInclude(c => c.MasterDocumentType)
-            .Where(a => a.ProcurementProjectId == request.ProjectId && !a.IsDeleted)
+            .Where(a => a.ProcurementProjectId == request.ProjectId && !a.IsDeleted);
+
+        if (targetRound != null)
+        {
+            publicAppQuery = publicAppQuery.Where(a => a.BiddingRoundId == targetRound.Id);
+        }
+
+        var publicApplications = await publicAppQuery
             .OrderByDescending(a => a.SubmittedAt)
             .ToListAsync(cancellationToken);
 
-        var biddingSubmissions = await unitOfWork.BiddingSubmissionRepository.Query()
+        var submissionsQuery = unitOfWork.BiddingSubmissionRepository.Query()
             .Include(bs => bs.BidOpeningRecord)
-            .Where(bs => bs.ProcurementProjectId == request.ProjectId && !bs.IsDeleted)
-            .ToListAsync(cancellationToken);
+                .ThenInclude(o => o!.BiddingActivitySchedule)
+            .Where(bs => bs.ProcurementProjectId == request.ProjectId && !bs.IsDeleted);
+
+        if (targetRound != null)
+        {
+            submissionsQuery = submissionsQuery.Where(bs => bs.BiddingRoundId == targetRound.Id);
+        }
+
+        var biddingSubmissions = await submissionsQuery.ToListAsync(cancellationToken);
         var biddingSubmissionsMap = biddingSubmissions
             .Where(bs => bs.PublicSupplierApplicationId.HasValue)
             .ToDictionary(bs => bs.PublicSupplierApplicationId!.Value);
@@ -102,6 +136,10 @@ public class GetProjectSupplierApplicationsQueryHandler(
             var isEnv2Accessible = envelopeConfidentialityGuard != null
                 ? envelopeConfidentialityGuard.IsEnvelope2Accessible(opening)
                 : (opening != null && !opening.IsDeleted &&
+                   opening.BiddingActivitySchedule != null && !opening.BiddingActivitySchedule.IsDeleted &&
+                   bs != null &&
+                   opening.BiddingActivitySchedule.ProcurementProjectId == bs.ProcurementProjectId &&
+                   opening.BiddingActivitySchedule.BiddingRoundId == bs.BiddingRoundId &&
                    string.Equals(opening.Envelope1Result, "Passed", StringComparison.OrdinalIgnoreCase) &&
                    opening.Envelope2Opened);
 
@@ -109,6 +147,8 @@ public class GetProjectSupplierApplicationsQueryHandler(
             {
                 Id = a.Id,
                 ProjectId = a.ProcurementProjectId,
+                BiddingRoundId = a.BiddingRoundId ?? targetRound?.Id,
+                RoundNumber = a.BiddingRound?.RoundNumber ?? targetRound?.RoundNumber,
                 Source = "PublicPortal",
                 SupplierName = a.CompanyName,
                 ContactPerson = a.ContactPerson,

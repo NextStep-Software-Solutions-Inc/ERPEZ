@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
 using ERPEZ.Domain.Entities.Procurement;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -15,7 +17,9 @@ namespace ERPEZ.Application.Features.Procurement.BidEvaluations.Commands.Evaluat
 
 public class EvaluateProjectBidsCommandHandler(
     IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    IBiddingRoundContextValidator? roundContextValidator = null,
+    IEnvelopeConfidentialityGuard? envelopeConfidentialityGuard = null)
     : IRequestHandler<EvaluateProjectBidsCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(EvaluateProjectBidsCommand command, CancellationToken cancellationToken)
@@ -24,17 +28,24 @@ public class EvaluateProjectBidsCommandHandler(
             .GetByIdAsync(command.ProjectId, cancellationToken)
             ?? throw new NotFoundException("Procurement project not found.");
 
-        // 1. Re-Evaluation Safeguards
+        var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+        var round = await validator.ResolveAndValidateAsync(
+            command.ProjectId,
+            command.BiddingRoundId,
+            BiddingRoundStageRequirement.ActiveOnly,
+            cancellationToken);
+
+        // 1. Re-Evaluation Safeguards (scoped strictly to this BiddingRound)
         var evaluation = await unitOfWork.BiddingEvaluationRepository
-            .GetByProjectIdWithDetailsAsync(command.ProjectId, cancellationToken);
+            .GetByRoundIdWithDetailsAsync(command.ProjectId, round.Id, cancellationToken);
 
         if (evaluation != null)
         {
             var awardRecs = await unitOfWork.BiddingAwardRecommendationRepository
-                .FindAllAsync(a => a.ProcurementProjectId == command.ProjectId && !a.IsDeleted, cancellationToken);
+                .FindAllAsync(a => a.ProcurementProjectId == command.ProjectId && a.BiddingRoundId == round.Id && !a.IsDeleted, cancellationToken);
             if (awardRecs.Any())
             {
-                throw new FluentValidation.ValidationException("Cannot re-evaluate bids: An award recommendation has already been established for this project.");
+                throw new FluentValidation.ValidationException("Cannot re-evaluate bids: An award recommendation has already been established for this bidding round.");
             }
 
             if (evaluation.EvaluatedBids.Any(b => b.Status == "Passed_PostQual" || b.PostQualification?.Status == "Passed" || b.PostQualification?.Passed == true))
@@ -60,14 +71,16 @@ public class EvaluateProjectBidsCommandHandler(
             criterion = "MARB";
         }
 
-        // 3. Validate against project procurement mode / category
-        var mode = project.ProcurementModeId.HasValue
-            ? await unitOfWork.ProcurementModeRepository.GetByIdAsync(project.ProcurementModeId.Value, cancellationToken)
+        // 3. Validate against round snapshot procurement mode (falling back to project mode if snapshot is null)
+        var effectiveModeId = round.SnapshotProcurementModeId ?? project.ProcurementModeId;
+        var mode = effectiveModeId.HasValue
+            ? await unitOfWork.ProcurementModeRepository.GetByIdAsync(effectiveModeId.Value, cancellationToken)
             : null;
+        var effectiveModeName = round.SnapshotProcurementModeName ?? mode?.Name;
 
-        var isConsulting = mode != null && (
-            string.Equals(mode.Name, "Consulting Services", StringComparison.OrdinalIgnoreCase) ||
-            mode.Name.Contains("Consulting", StringComparison.OrdinalIgnoreCase)
+        var isConsulting = !string.IsNullOrWhiteSpace(effectiveModeName) && (
+            string.Equals(effectiveModeName, "Consulting Services", StringComparison.OrdinalIgnoreCase) ||
+            effectiveModeName.Contains("Consulting", StringComparison.OrdinalIgnoreCase)
         );
 
         if (isConsulting && criterion == "LCRB")
@@ -146,12 +159,24 @@ public class EvaluateProjectBidsCommandHandler(
             throw new FluentValidation.ValidationException("At least one bidder evaluation input is required.");
         }
 
-        // Retrieve valid submissions and opening records for this project
+        // Retrieve valid submissions and opening records strictly for this BiddingRound
         var submissions = await unitOfWork.BiddingSubmissionRepository
-            .GetByProjectIdWithDetailsAsync(command.ProjectId, cancellationToken);
+            .GetByRoundIdWithDetailsAsync(command.ProjectId, round.Id, cancellationToken);
 
+        // Phase A.2.1c (NEW-3): Reuse centralized Envelope 2 opening-record confidentiality policy
+        // (same evaluation as IEnvelopeConfidentialityGuard.IsEnvelope2Accessible) so soft-deleted,
+        // missing, cross-tenant, cross-project, or cross-round opening schedules fail closed.
         var validOpeningRecords = submissions
-            .Where(s => s.BidOpeningRecord != null && string.Equals(s.BidOpeningRecord.Envelope1Result, "Passed", StringComparison.OrdinalIgnoreCase))
+            .Where(s =>
+            {
+                if (s.IsDeleted || s.BidOpeningRecord == null)
+                    return false;
+
+                s.BidOpeningRecord.BiddingSubmission ??= s;
+                return envelopeConfidentialityGuard != null
+                    ? envelopeConfidentialityGuard.IsEnvelope2Accessible(s.BidOpeningRecord)
+                    : BiddingRoundContextValidator.EvaluateEnvelope2OpeningRecord(s.BidOpeningRecord, s);
+            })
             .Select(s => s.BidOpeningRecord!)
             .ToDictionary(o => o.Id);
 
@@ -176,15 +201,17 @@ public class EvaluateProjectBidsCommandHandler(
         var responsiveInputs = new List<BidderEvaluationInput>();
         var nonResponsiveInputs = new List<(BidderEvaluationInput Input, string? Reason)>();
 
+        var effectiveAbc = round.SnapshotABC > 0m ? round.SnapshotABC : project.ABC;
+
         foreach (var b in command.Request.Bidders)
         {
             if (!b.IsResponsive)
             {
                 nonResponsiveInputs.Add((b, b.NonResponsiveReason));
             }
-            else if (project.ABC > 0m && b.EvaluatedBidPrice > project.ABC)
+            else if (effectiveAbc > 0m && b.EvaluatedBidPrice > effectiveAbc)
             {
-                nonResponsiveInputs.Add((b, $"Bid price (₱{b.EvaluatedBidPrice:N2}) exceeds Approved Budget for the Contract (ABC: ₱{project.ABC:N2})."));
+                nonResponsiveInputs.Add((b, $"Bid price (₱{b.EvaluatedBidPrice:N2}) exceeds Approved Budget for the Contract (ABC: ₱{effectiveAbc:N2})."));
             }
             else
             {
@@ -295,6 +322,7 @@ public class EvaluateProjectBidsCommandHandler(
             evaluation = new BiddingEvaluation
             {
                 ProcurementProjectId = command.ProjectId,
+                BiddingRoundId = round.Id,
                 AwardCriterion = criterion,
                 TechnicalWeight = techWeight,
                 FinancialWeight = finWeight,

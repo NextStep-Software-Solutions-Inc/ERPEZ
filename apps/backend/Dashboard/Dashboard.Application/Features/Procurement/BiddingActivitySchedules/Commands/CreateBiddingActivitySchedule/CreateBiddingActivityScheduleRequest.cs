@@ -10,4 +10,5 @@ public record CreateBiddingActivityScheduleRequest
     public required string Venue { get; init; }
     public string Status { get; init; } = "Pending";
     public string? Remarks { get; init; }
+    public Guid? BiddingRoundId { get; init; }
 }

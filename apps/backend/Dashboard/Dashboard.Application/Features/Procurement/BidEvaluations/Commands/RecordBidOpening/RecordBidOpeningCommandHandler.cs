@@ -3,6 +3,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ERPEZ.Application.Interfaces;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
 using ERPEZ.Domain.Entities.Procurement;
 using ERPEZ.Domain.Enums;
 using ERPEZ.Domain.Interfaces;
@@ -10,12 +12,14 @@ using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace ERPEZ.Application.Features.Procurement.BidEvaluations.Commands.RecordBidOpening;
 
 public class RecordBidOpeningCommandHandler(
     IUnitOfWork unitOfWork,
-    ICurrentUserService currentUserService)
+    ICurrentUserService currentUserService,
+    IBiddingRoundContextValidator? roundContextValidator = null)
     : IRequestHandler<RecordBidOpeningCommand, ApiResponse<Guid>>
 {
     public async Task<ApiResponse<Guid>> Handle(RecordBidOpeningCommand command, CancellationToken cancellationToken)
@@ -25,39 +29,60 @@ public class RecordBidOpeningCommandHandler(
             ?? await unitOfWork.ProcurementProjectRepository.GetByIdAsync(command.ProjectId, cancellationToken)
             ?? throw new NotFoundException("Procurement project not found.");
 
-        var submission = await unitOfWork.BiddingSubmissionRepository
-            .GetByIdAsync(command.Request.BiddingSubmissionId, cancellationToken)
+        var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+        var round = await validator.ResolveAndValidateAsync(
+            command.ProjectId,
+            command.BiddingRoundId,
+            BiddingRoundStageRequirement.ActiveOnly,
+            cancellationToken);
+
+        // Phase A.2.1b (L-1): Include BidOpeningRecord so updates on a fresh DbContext never attempt a duplicate insert.
+        var submission = await unitOfWork.BiddingSubmissionRepository.Query()
+            .Include(s => s.BidOpeningRecord)
+            .FirstOrDefaultAsync(s => s.Id == command.Request.BiddingSubmissionId && !s.IsDeleted, cancellationToken)
             ?? throw new NotFoundException("Bidding submission not found.");
 
-        if (submission.ProcurementProjectId != command.ProjectId)
+        if (submission.ProcurementProjectId != command.ProjectId || submission.BiddingRoundId != round.Id)
         {
-            throw new FluentValidation.ValidationException("The bidding submission does not belong to this procurement project.");
+            throw new FluentValidation.ValidationException("The bidding submission does not belong to this procurement project and bidding round.");
         }
 
-        // ── 0. Enforce Audit Immutability if Winner is Declared ───────────────
+        // ── 0. Enforce Audit Immutability if Winner is Declared (scoped to this round) ──
         var awardRecs = await unitOfWork.BiddingAwardRecommendationRepository
-            .FindAllAsync(a => a.ProcurementProjectId == command.ProjectId && !a.IsDeleted, cancellationToken);
+            .FindAllAsync(a => a.ProcurementProjectId == command.ProjectId && a.BiddingRoundId == round.Id && !a.IsDeleted, cancellationToken);
         if (awardRecs.Any())
         {
-            throw new FluentValidation.ValidationException("Cannot modify bid opening records: An award recommendation has already been established for this project.");
+            throw new FluentValidation.ValidationException("Cannot modify bid opening records: An award recommendation has already been established for this bidding round.");
         }
 
         var evaluation = await unitOfWork.BiddingEvaluationRepository
-            .GetByProjectIdWithDetailsAsync(command.ProjectId, cancellationToken);
+            .GetByRoundIdWithDetailsAsync(command.ProjectId, round.Id, cancellationToken);
         if (evaluation != null && evaluation.EvaluatedBids.Any(b => b.Status == "Passed_PostQual" || b.PostQualification?.Status == "Passed" || b.PostQualification?.Passed == true))
         {
-            throw new FluentValidation.ValidationException("Cannot modify bid opening records: A candidate has already successfully passed post-qualification verification.");
+            throw new FluentValidation.ValidationException("Cannot modify bid opening records: A candidate has already successfully passed post-qualification verification in this bidding round.");
         }
 
-        // Determine Opening Schedule ID
+        // Determine Opening Schedule ID strictly scoped to this BiddingRound
         var openingSchedule = project.BiddingActivitySchedules?
-            .FirstOrDefault(s => s.ProcurementActivityType?.SystemRole == ProcurementActivitySystemRole.SubmissionOpeningOfBids)
-            ?? project.BiddingActivitySchedules?.FirstOrDefault();
+            .FirstOrDefault(s => !s.IsDeleted && s.BiddingRoundId == round.Id && s.ProcurementActivityType?.SystemRole == ProcurementActivitySystemRole.SubmissionOpeningOfBids)
+            ?? project.BiddingActivitySchedules?.FirstOrDefault(s => !s.IsDeleted && s.BiddingRoundId == round.Id);
 
         Guid scheduleId;
         if (command.Request.BiddingActivityScheduleId.HasValue && command.Request.BiddingActivityScheduleId.Value != Guid.Empty)
         {
-            scheduleId = command.Request.BiddingActivityScheduleId.Value;
+            var explicitSchedule = await unitOfWork.BiddingActivityScheduleRepository
+                .GetByIdAsync(command.Request.BiddingActivityScheduleId.Value, cancellationToken)
+                ?? throw new NotFoundException("Referenced bidding activity schedule was not found.");
+
+            if (explicitSchedule.IsDeleted ||
+                explicitSchedule.ProcurementProjectId != command.ProjectId ||
+                explicitSchedule.BiddingRoundId != round.Id)
+            {
+                throw new FluentValidation.ValidationException(
+                    "The specified bidding activity schedule does not belong to this project and bidding round.");
+            }
+
+            scheduleId = explicitSchedule.Id;
         }
         else if (openingSchedule != null)
         {
@@ -66,7 +91,7 @@ public class RecordBidOpeningCommandHandler(
         else
         {
             var existingSchedule = await unitOfWork.BiddingActivityScheduleRepository.FindAsync(
-                s => s.ProcurementProjectId == command.ProjectId && !s.IsDeleted, cancellationToken);
+                s => s.ProcurementProjectId == command.ProjectId && s.BiddingRoundId == round.Id && !s.IsDeleted, cancellationToken);
 
             if (existingSchedule != null)
             {
@@ -76,13 +101,16 @@ public class RecordBidOpeningCommandHandler(
             {
                 var openingActivityType = await unitOfWork.ProcurementActivityTypeRepository.FindAsync(
                     a => a.SystemRole == ProcurementActivitySystemRole.SubmissionOpeningOfBids, cancellationToken)
-                    ?? await unitOfWork.ProcurementActivityTypeRepository.FindAsync(a => !a.IsDeleted, cancellationToken);
+                    ?? await unitOfWork.ProcurementActivityTypeRepository.FindAsync(a => !a.IsDeleted, cancellationToken)
+                    ?? throw new ConflictException("No active ProcurementActivityType is configured for Bid Opening schedule creation.");
 
+                // Phase A.2.1: Always stamp BiddingRoundId = round.Id (never create orphan BiddingRoundId = null schedule).
                 var newSchedule = new BiddingActivitySchedule
                 {
                     Id = Guid.NewGuid(),
                     ProcurementProjectId = command.ProjectId,
-                    ProcurementActivityTypeId = openingActivityType?.Id ?? Guid.Empty,
+                    BiddingRoundId = round.Id,
+                    ProcurementActivityTypeId = openingActivityType.Id,
                     StartDate = DateTime.UtcNow,
                     EndDate = DateTime.UtcNow.AddDays(7),
                     Venue = "BAC Conference Room",

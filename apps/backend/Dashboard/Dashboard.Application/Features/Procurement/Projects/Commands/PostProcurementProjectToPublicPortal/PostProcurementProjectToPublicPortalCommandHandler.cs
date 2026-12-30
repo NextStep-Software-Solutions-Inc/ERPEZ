@@ -1,6 +1,9 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
+using ERPEZ.Domain.Entities.Procurement;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -9,7 +12,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERPEZ.Application.Features.Procurement.Projects.Commands.PostProcurementProjectToPublicPortal;
 
-public class PostProcurementProjectToPublicPortalCommandHandler(IUnitOfWork unitOfWork)
+public class PostProcurementProjectToPublicPortalCommandHandler(
+    IUnitOfWork unitOfWork,
+    IBiddingRoundContextValidator? roundContextValidator = null)
     : IRequestHandler<PostProcurementProjectToPublicPortalCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(
@@ -36,6 +41,24 @@ public class PostProcurementProjectToPublicPortalCommandHandler(IUnitOfWork unit
                 "Cannot post project to public portal. The project bidding document checklist must be confirmed and finalized first.");
         }
 
+        var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+        var mode = project.ProcurementModeId.HasValue
+            ? await unitOfWork.ProcurementModeRepository.GetByIdAsync(project.ProcurementModeId.Value, cancellationToken)
+            : null;
+        var isCompetitive = validator.IsCompetitiveBiddingMode(mode?.Name);
+
+        BiddingRound? activeRound = null;
+        if (isCompetitive || request.BiddingRoundId.HasValue)
+        {
+            // Phase A.2.1 (Correction C): Competitive portal publication explicitly verifies that the
+            // target BiddingRound is Active (never silently activating a Draft round).
+            activeRound = await validator.ResolveAndValidateAsync(
+                project.Id,
+                request.BiddingRoundId,
+                BiddingRoundStageRequirement.ActiveOnly,
+                cancellationToken);
+        }
+
         project.Status = "Posted";
         project.UpdatedAt = DateTime.UtcNow;
 
@@ -46,8 +69,14 @@ public class PostProcurementProjectToPublicPortalCommandHandler(IUnitOfWork unit
 
         if (actPosting != null)
         {
+            var targetRoundId = activeRound?.Id;
             var schedule = await unitOfWork.BiddingActivityScheduleRepository.Query()
-                .FirstOrDefaultAsync(s => s.ProcurementProjectId == project.Id && s.ProcurementActivityTypeId == actPosting.Id, cancellationToken);
+                .FirstOrDefaultAsync(
+                    s => s.ProcurementProjectId == project.Id &&
+                         s.ProcurementActivityTypeId == actPosting.Id &&
+                         s.BiddingRoundId == targetRoundId &&
+                         !s.IsDeleted,
+                    cancellationToken);
 
             if (schedule != null)
             {
@@ -57,10 +86,11 @@ public class PostProcurementProjectToPublicPortalCommandHandler(IUnitOfWork unit
             }
             else
             {
-                var newSchedule = new ERPEZ.Domain.Entities.Procurement.BiddingActivitySchedule
+                var newSchedule = new BiddingActivitySchedule
                 {
                     Id = Guid.NewGuid(),
                     ProcurementProjectId = project.Id,
+                    BiddingRoundId = targetRoundId,
                     ProcurementActivityTypeId = actPosting.Id,
                     StartDate = DateTime.UtcNow,
                     EndDate = DateTime.UtcNow.AddDays(7),

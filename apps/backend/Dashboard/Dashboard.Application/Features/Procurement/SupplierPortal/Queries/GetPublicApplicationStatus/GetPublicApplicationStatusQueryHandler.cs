@@ -36,6 +36,8 @@ public class GetPublicApplicationStatusQueryHandler(IUnitOfWork unitOfWork)
         {
             Id                   = application.Id,
             ProcurementProjectId = application.ProcurementProjectId,
+            BiddingRoundId       = application.BiddingRoundId,
+            RoundNumber          = application.BiddingRound?.RoundNumber,
             ProjectTitle         = application.ProcurementProject?.Title ?? string.Empty,
             CompanyName          = application.CompanyName,
             ContactPerson        = MaskPersonName(application.ContactPerson),

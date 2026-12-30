@@ -6,4 +6,4 @@ using MediatR;
 
 namespace ERPEZ.Application.Features.Procurement.BidEvaluations.Queries.GetProjectBiddingSubmissions;
 
-public record GetProjectBiddingSubmissionsQuery(Guid ProjectId) : IRequest<ApiResponse<List<BiddingSubmissionResponse>>>;
+public record GetProjectBiddingSubmissionsQuery(Guid ProjectId, Guid? BiddingRoundId = null) : IRequest<ApiResponse<List<BiddingSubmissionResponse>>>;

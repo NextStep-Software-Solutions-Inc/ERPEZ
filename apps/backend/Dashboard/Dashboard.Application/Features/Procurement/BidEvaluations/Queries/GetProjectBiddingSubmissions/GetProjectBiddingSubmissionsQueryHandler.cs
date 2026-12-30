@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using ERPEZ.Application.Features.Procurement.BidEvaluations.Dtos;
 using ERPEZ.Application.Features.Procurement.Projects.Queries.GetProjectSupplierApplications;
 using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -14,7 +15,8 @@ namespace ERPEZ.Application.Features.Procurement.BidEvaluations.Queries.GetProje
 
 public class GetProjectBiddingSubmissionsQueryHandler(
     IUnitOfWork unitOfWork,
-    IEnvelopeConfidentialityGuard? envelopeConfidentialityGuard = null)
+    IEnvelopeConfidentialityGuard? envelopeConfidentialityGuard = null,
+    IBiddingRoundContextValidator? roundContextValidator = null)
     : IRequestHandler<GetProjectBiddingSubmissionsQuery, ApiResponse<List<BiddingSubmissionResponse>>>
 {
     public async Task<ApiResponse<List<BiddingSubmissionResponse>>> Handle(GetProjectBiddingSubmissionsQuery request, CancellationToken cancellationToken)
@@ -23,8 +25,15 @@ public class GetProjectBiddingSubmissionsQueryHandler(
             .GetByIdAsync(request.ProjectId, cancellationToken)
             ?? throw new NotFoundException("Procurement project not found.");
 
+        var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+        var round = await validator.ResolveAndValidateAsync(
+            request.ProjectId,
+            request.BiddingRoundId,
+            BiddingRoundStageRequirement.ReadOnly,
+            cancellationToken);
+
         var submissions = await unitOfWork.BiddingSubmissionRepository
-            .GetByProjectIdWithDetailsAsync(request.ProjectId, cancellationToken);
+            .GetByRoundIdWithDetailsAsync(request.ProjectId, round.Id, cancellationToken);
 
         Dictionary<Guid, (string Name, string? Description)> itemMetadata = new();
         if (project.ConsolidatedPRId.HasValue)
@@ -48,6 +57,9 @@ public class GetProjectBiddingSubmissionsQueryHandler(
             var isEnv2Opened = envelopeConfidentialityGuard != null
                 ? envelopeConfidentialityGuard.IsEnvelope2Accessible(opening)
                 : (opening != null && !opening.IsDeleted &&
+                   opening.BiddingActivitySchedule != null && !opening.BiddingActivitySchedule.IsDeleted &&
+                   opening.BiddingActivitySchedule.ProcurementProjectId == project.Id &&
+                   opening.BiddingActivitySchedule.BiddingRoundId == round.Id &&
                    string.Equals(opening.Envelope1Result, "Passed", StringComparison.OrdinalIgnoreCase) &&
                    opening.Envelope2Opened);
 
@@ -55,6 +67,8 @@ public class GetProjectBiddingSubmissionsQueryHandler(
             {
                 Id = s.Id,
                 ProcurementProjectId = s.ProcurementProjectId,
+                BiddingRoundId = round.Id,
+                RoundNumber = round.RoundNumber,
                 SupplierId = s.SupplierId,
                 SupplierName = supplier?.Name ?? s.PublicSupplierApplication?.CompanyName ?? "Registered Bidder",
                 TinNumber = supplier?.TINNumber ?? s.PublicSupplierApplication?.TinNumber,

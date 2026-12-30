@@ -310,10 +310,16 @@ public class SubmitPublicApplicationCommandHandler(
             return ApiResponse<Guid>.Success(committedBidId!.Value, "Your application/quotation has been submitted successfully.");
         }
 
+        var roundValidator = new ERPEZ.Application.Services.BiddingRoundContextValidator(unitOfWork);
+        var hasRounds = project.BiddingRounds.Any(r => !r.IsDeleted);
+        var isCompetitive = roundValidator.IsCompetitiveBiddingMode(project.ProcurementMode?.Name);
+        var activeRound = (request.BiddingRoundId.HasValue || hasRounds || isCompetitive)
+            ? await roundValidator.ResolveForPublicPortalAsync(request.ProjectId, request.BiddingRoundId, cancellationToken)
+            : null;
+
         var allowedFallbackStatuses = new[] { "Open", "ClosingSoon", "Published", "ROUTED_TO_PORTAL", "Active", "Posted" };
-        var isPubliclyVisible = project.BiddingDocument is not null
-            ? project.BiddingDocument.Status == "Posted"
-            : allowedFallbackStatuses.Contains(project.Status);
+        var isPubliclyVisible = ERPEZ.Application.Services.BiddingRoundContextValidator.IsPubliclyVisibleForPortal(
+            project, activeRound, isCompetitive, allowedFallbackStatuses);
 
         if (!isPubliclyVisible)
             throw new ForbiddenException(
@@ -321,7 +327,9 @@ public class SubmitPublicApplicationCommandHandler(
 
         // ── 2. DEADLINE ENFORCEMENT ───────────────────────────────────────────────
         var submissionSchedule = project.BiddingActivitySchedules
-            .FirstOrDefault(s => s.ProcurementActivityType?.SystemRole == ProcurementActivitySystemRole.SubmissionOpeningOfBids);
+            .FirstOrDefault(s => !s.IsDeleted &&
+                                 s.ProcurementActivityType?.SystemRole == ProcurementActivitySystemRole.SubmissionOpeningOfBids &&
+                                 (activeRound == null || s.BiddingRoundId == activeRound.Id));
 
         var submissionDeadline = submissionSchedule != null
             ? (submissionSchedule.EndDate != default ? submissionSchedule.EndDate : submissionSchedule.StartDate)
@@ -352,8 +360,11 @@ public class SubmitPublicApplicationCommandHandler(
 
         // ── 3b. DUPLICATE SUBMISSION GUARD ───────────────────────────────────────
         var trimmedTin = request.TinNumber.Trim();
-        var isDuplicate = await unitOfWork.PublicSupplierApplicationRepository
-            .ExistsAsync(request.ProjectId, trimmedTin, cancellationToken);
+        var isDuplicate = activeRound != null
+            ? await unitOfWork.PublicSupplierApplicationRepository
+                .ExistsInRoundAsync(project.TenantId, activeRound.Id, trimmedTin, cancellationToken)
+            : await unitOfWork.PublicSupplierApplicationRepository
+                .ExistsWithoutRoundAsync(project.TenantId, request.ProjectId, trimmedTin, cancellationToken);
 
         if (isDuplicate)
             throw new FluentValidation.ValidationException(
@@ -390,10 +401,11 @@ public class SubmitPublicApplicationCommandHandler(
         // ── 4. PRE-PROMOTION BUSINESS & TOKEN VALIDATIONS (WP-0.3A.1 H2) ─────────
         // Execute ALL business validations (ABC ceiling, duplicate bid checks, and token pre-checks)
         // BEFORE claiming or promoting any file so validation failures never leave orphaned permanent blobs.
-        if (request.ProposedBidAmount.HasValue && project.ABC > 0)
+        var effectiveAbc = activeRound?.SnapshotABC ?? project.ABC;
+        if (request.ProposedBidAmount.HasValue && effectiveAbc > 0)
         {
             var roundedProposed = Math.Round(request.ProposedBidAmount.Value, 2, MidpointRounding.AwayFromZero);
-            var roundedAbc = Math.Round(project.ABC, 2, MidpointRounding.AwayFromZero);
+            var roundedAbc = Math.Round(effectiveAbc, 2, MidpointRounding.AwayFromZero);
             if (roundedProposed > roundedAbc)
             {
                 throw new FluentValidation.ValidationException(
@@ -401,21 +413,22 @@ public class SubmitPublicApplicationCommandHandler(
             }
         }
 
-        var modeName = project.ProcurementMode?.Name?.ToLowerInvariant() ?? string.Empty;
+        var modeName = (activeRound?.SnapshotProcurementModeName ?? project.ProcurementMode?.Name)?.ToLowerInvariant() ?? string.Empty;
         var isCompetitiveBidding = (modeName.Contains("competitive") || modeName.Contains("public bidding") || modeName.Contains("bidding"))
             && !modeName.Contains("small value")
             && !modeName.Contains("svp");
 
         if (isCompetitiveBidding)
         {
+            var targetRoundId = activeRound!.Id;
             var existingSubmission = await unitOfWork.BiddingSubmissionRepository.FindAsync(
-                bs => bs.ProcurementProjectId == request.ProjectId && bs.SupplierId == supplier.Id && !bs.IsDeleted,
+                bs => bs.ProcurementProjectId == request.ProjectId && bs.BiddingRoundId == targetRoundId && bs.SupplierId == supplier.Id && !bs.IsDeleted,
                 cancellationToken);
 
             if (existingSubmission != null)
             {
                 throw new FluentValidation.ValidationException(
-                    "A bidding submission has already been registered for this supplier under this project.");
+                    "A bidding submission has already been registered for this supplier under this bidding round.");
             }
         }
 
@@ -425,7 +438,9 @@ public class SubmitPublicApplicationCommandHandler(
         var application = new PublicSupplierApplication
         {
             Id                   = Guid.NewGuid(),
+            TenantId             = project.TenantId,
             ProcurementProjectId = request.ProjectId,
+            BiddingRoundId       = activeRound?.Id,
             CompanyName          = request.CompanyName.Trim(),
             ContactPerson        = request.ContactPerson.Trim(),
             EmailAddress         = request.EmailAddress.Trim(),
@@ -471,6 +486,7 @@ public class SubmitPublicApplicationCommandHandler(
                 application.UploadedDocuments.Add(new ApplicationUploadedDocument
                 {
                     Id               = Guid.NewGuid(),
+                    TenantId         = project.TenantId,
                     ApplicationId    = application.Id,
                     ChecklistItemId  = doc.ChecklistItemId,
                     BlobStorageUrl   = promoted.Url,
@@ -488,7 +504,9 @@ public class SubmitPublicApplicationCommandHandler(
             var biddingSubmission = new BiddingSubmission
             {
                 Id                          = Guid.NewGuid(),
+                TenantId                    = project.TenantId,
                 ProcurementProjectId        = request.ProjectId,
+                BiddingRoundId              = activeRound!.Id,
                 SupplierId                  = supplier.Id,
                 PublicSupplierApplicationId = application.Id,
                 OriginalProposedAmount      = request.ProposedBidAmount ?? 0m,
@@ -557,7 +575,7 @@ public class SubmitPublicApplicationCommandHandler(
             }
 
             var finalProposedAmount = Math.Round(biddingSubmission.OriginalProposedAmount, 2, MidpointRounding.AwayFromZero);
-            var projectAbcCeiling = Math.Round(project.ABC, 2, MidpointRounding.AwayFromZero);
+            var projectAbcCeiling = Math.Round(effectiveAbc, 2, MidpointRounding.AwayFromZero);
             if (projectAbcCeiling > 0 && finalProposedAmount > projectAbcCeiling)
             {
                 throw new FluentValidation.ValidationException(

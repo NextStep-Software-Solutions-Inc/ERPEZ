@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
 using ERPEZ.Domain.Entities.Procurement;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -10,7 +12,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERPEZ.Application.Features.Procurement.BiddingActivitySchedules.Commands.UpdateBiddingActivitySchedule;
 
-public class UpdateBiddingActivityScheduleCommandHandler(IUnitOfWork unitOfWork)
+public class UpdateBiddingActivityScheduleCommandHandler(
+    IUnitOfWork unitOfWork,
+    IBiddingRoundContextValidator? roundContextValidator = null)
     : IRequestHandler<UpdateBiddingActivityScheduleCommand, ApiResponse<Unit>>
 {
     public async Task<ApiResponse<Unit>> Handle(UpdateBiddingActivityScheduleCommand request, CancellationToken cancellationToken)
@@ -21,16 +25,33 @@ public class UpdateBiddingActivityScheduleCommandHandler(IUnitOfWork unitOfWork)
             return ApiResponse<Unit>.Fail("Procurement activity type not found.");
         }
 
-        // Get all schedules for the project to cascade updates if needed
-        var projectSchedules = await unitOfWork.BiddingActivityScheduleRepository.Query()
-            .Where(s => s.ProcurementProjectId == request.ProjectId)
-            .ToListAsync(cancellationToken);
-
-        var currentSchedule = projectSchedules.FirstOrDefault(s => s.Id == request.ScheduleId);
+        var currentSchedule = await unitOfWork.BiddingActivityScheduleRepository.Query()
+            .FirstOrDefaultAsync(s => s.Id == request.ScheduleId && s.ProcurementProjectId == request.ProjectId && !s.IsDeleted, cancellationToken);
         if (currentSchedule == null)
         {
             return ApiResponse<Unit>.Fail("Bidding activity schedule not found for this project.");
         }
+
+        var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+        if (currentSchedule.BiddingRoundId.HasValue &&
+            !validator.IsPostAwardSystemRole(activityType.SystemRole) &&
+            unitOfWork.BiddingRoundRepository != null)
+        {
+            await validator.ResolveAndValidateAsync(
+                request.ProjectId,
+                currentSchedule.BiddingRoundId.Value,
+                BiddingRoundStageRequirement.DraftOrActive,
+                cancellationToken);
+        }
+
+        // Scope cascade updates strictly to schedules in the SAME BiddingRoundId so date shifts never cross rounds.
+        var projectSchedules = await unitOfWork.BiddingActivityScheduleRepository.Query()
+            .Where(s => s.ProcurementProjectId == request.ProjectId &&
+                        s.BiddingRoundId == currentSchedule.BiddingRoundId &&
+                        !s.IsDeleted)
+            .ToListAsync(cancellationToken);
+
+        currentSchedule = projectSchedules.First(s => s.Id == request.ScheduleId);
 
         // Phase A.1.1: Protect schedules referenced by a BidOpeningRecord from modification or cascade shifting.
         var preSortedSchedules = projectSchedules.OrderBy(s => s.StartDate).ToList();

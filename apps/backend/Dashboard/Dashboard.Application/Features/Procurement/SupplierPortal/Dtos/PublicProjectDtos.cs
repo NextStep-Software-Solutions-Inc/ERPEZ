@@ -3,6 +3,8 @@ namespace ERPEZ.Application.Features.Procurement.SupplierPortal.Dtos;
 public record PublicProjectListItemDto
 {
     public Guid Id { get; init; }
+    public Guid? BiddingRoundId { get; init; }
+    public int? RoundNumber { get; init; }
     public string Title { get; init; } = string.Empty;
     public string ContractNo { get; init; } = string.Empty;
     public decimal ABC { get; init; }
@@ -15,6 +17,8 @@ public record PublicProjectListItemDto
 public record PublicProjectDetailDto
 {
     public Guid Id { get; init; }
+    public Guid? BiddingRoundId { get; init; }
+    public int? RoundNumber { get; init; }
     public string Title { get; init; } = string.Empty;
     public string ContractNo { get; init; } = string.Empty;
     public decimal ABC { get; init; }

@@ -4,16 +4,21 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ERPEZ.Application.Features.Procurement.BiddingSchedules.Dtos;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
 using ERPEZ.Domain.Entities.Procurement;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace ERPEZ.Application.Features.Procurement.BiddingSchedules.Queries.GetBiddingScheduleByResolutionId;
 
-public record GetBiddingScheduleByResolutionIdQuery(Guid BacResolutionId) : IRequest<ApiResponse<BiddingScheduleResponse?>>;
+public record GetBiddingScheduleByResolutionIdQuery(Guid BacResolutionId, Guid? BiddingRoundId = null) : IRequest<ApiResponse<BiddingScheduleResponse?>>;
 
-public class GetBiddingScheduleByResolutionIdQueryHandler(IUnitOfWork unitOfWork)
+public class GetBiddingScheduleByResolutionIdQueryHandler(
+    IUnitOfWork unitOfWork,
+    IBiddingRoundContextValidator? roundContextValidator = null)
     : IRequestHandler<GetBiddingScheduleByResolutionIdQuery, ApiResponse<BiddingScheduleResponse?>>
 {
     public async Task<ApiResponse<BiddingScheduleResponse?>> Handle(
@@ -32,10 +37,33 @@ public class GetBiddingScheduleByResolutionIdQueryHandler(IUnitOfWork unitOfWork
             return ApiResponse<BiddingScheduleResponse?>.Fail("BAC Resolution not found.");
         }
 
-        var schedules = await unitOfWork.BiddingActivityScheduleRepository
-            .FindAllAsync(s => s.BACResolutionId == bacResolution.Id || s.ProcurementProjectId == bacResolution.ProcurementProjectId, cancellationToken);
+        Guid? targetRoundId = request.BiddingRoundId ?? bacResolution.BiddingRoundId;
+        if (unitOfWork.BiddingRoundRepository != null)
+        {
+            var rounds = await unitOfWork.BiddingRoundRepository
+                .GetByProjectIdAsync(bacResolution.ProcurementProjectId, cancellationToken);
+            if (targetRoundId.HasValue || rounds.Count > 0)
+            {
+                var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+                var validatedRound = await validator.ResolveAndValidateAsync(
+                    bacResolution.ProcurementProjectId,
+                    targetRoundId,
+                    BiddingRoundStageRequirement.ReadOnly,
+                    cancellationToken);
+                targetRoundId = validatedRound.Id;
+            }
+        }
 
-        var scheduleList = schedules.OrderBy(s => s.MilestoneOrder).ToList();
+        var query = unitOfWork.BiddingActivityScheduleRepository.Query()
+            .Include(s => s.BiddingRound)
+            .Where(s => !s.IsDeleted);
+
+        query = targetRoundId.HasValue
+            ? query.Where(s => s.ProcurementProjectId == bacResolution.ProcurementProjectId &&
+                               (s.BiddingRoundId == targetRoundId.Value || (s.BACResolutionId == bacResolution.Id && s.BiddingRoundId == null)))
+            : query.Where(s => s.BACResolutionId == bacResolution.Id || s.ProcurementProjectId == bacResolution.ProcurementProjectId);
+
+        var scheduleList = await query.OrderBy(s => s.MilestoneOrder).ToListAsync(cancellationToken);
         if (scheduleList.Count == 0)
         {
             return ApiResponse<BiddingScheduleResponse?>.Success(null, "No schedule found for this resolution.");
@@ -92,13 +120,15 @@ public class GetBiddingScheduleByResolutionIdQueryHandler(IUnitOfWork unitOfWork
             };
         }).ToList();
 
+        var roundMilestone = milestones.FirstOrDefault(m => m.BiddingRoundId.HasValue) ?? first;
+
         return new BiddingScheduleResponse
         {
             Id = bacResolution.Id.ToString(),
             BacResolutionId = bacResolution.Id.ToString(),
             BacResolutionNumber = bacResolution.ResolutionNumber,
-            BiddingRoundId = first.BiddingRoundId,
-            RoundNumber = first.BiddingRound?.RoundNumber ?? (first.BiddingRoundId.HasValue ? 1 : null),
+            BiddingRoundId = roundMilestone.BiddingRoundId,
+            RoundNumber = roundMilestone.BiddingRound?.RoundNumber,
             ProcurementCategory = first.ProcurementCategory ?? "goods",
             IbPostingDate = first.IbPostingDate?.ToString("yyyy-MM-dd") ?? first.StartDate.ToString("yyyy-MM-dd"),
             Status = (first.ScheduleStatus ?? "draft").ToLowerInvariant(),

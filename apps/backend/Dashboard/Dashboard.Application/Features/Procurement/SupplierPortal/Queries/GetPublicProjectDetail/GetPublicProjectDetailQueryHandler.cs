@@ -179,26 +179,33 @@ public class GetPublicProjectDetailQueryHandler(IUnitOfWork unitOfWork)
             return ApiResponse<PublicProjectDetailDto>.Success(rfqDto);
         }
 
-        // Visibility gate: prefer BiddingDocument.Status once TC-02 has created one
-        // for this project. Fall back to ProcurementProject.Status until the PBD
-        // posting flow is live — avoids hard-gating every project to 404 before
-        // TC-02 ships. Remove the fallback branch once TC-02 is fully rolled out.
-        var isPubliclyVisible = project.BiddingDocument is not null
-            ? project.BiddingDocument.Status == "Posted"
-            : allowedFallbackStatuses.Contains(project.Status);
+        var roundValidator = new ERPEZ.Application.Services.BiddingRoundContextValidator(unitOfWork);
+        var isCompetitive = roundValidator.IsCompetitiveBiddingMode(project.ProcurementMode?.Name);
+        var activeRound = project.BiddingRounds
+            .FirstOrDefault(r => !r.IsDeleted && r.Status == BiddingRoundStatus.Active);
+        var roundBiddingDoc = activeRound != null
+            ? project.BiddingDocuments.FirstOrDefault(d => !d.IsDeleted && d.BiddingRoundId == activeRound.Id)
+            : project.BiddingDocuments.FirstOrDefault(d => !d.IsDeleted);
+
+        var isPubliclyVisible = ERPEZ.Application.Services.BiddingRoundContextValidator.IsPubliclyVisibleForPortal(
+            project, activeRound, isCompetitive, allowedFallbackStatuses);
 
         if (!isPubliclyVisible)
             throw new NotFoundException("This project is not currently available on the public portal.");
 
         DateTime? GetDate(ProcurementActivitySystemRole role) =>
             project.BiddingActivitySchedules
-                .FirstOrDefault(s => s.ProcurementActivityType?.SystemRole == role)
+                .FirstOrDefault(s => !s.IsDeleted &&
+                                     s.ProcurementActivityType?.SystemRole == role &&
+                                     (activeRound == null || s.BiddingRoundId == activeRound.Id))
                 ?.StartDate;
 
         DateTime? GetDeadline(ProcurementActivitySystemRole role)
         {
             var schedule = project.BiddingActivitySchedules
-                .FirstOrDefault(s => s.ProcurementActivityType?.SystemRole == role);
+                .FirstOrDefault(s => !s.IsDeleted &&
+                                     s.ProcurementActivityType?.SystemRole == role &&
+                                     (activeRound == null || s.BiddingRoundId == activeRound.Id));
             if (schedule == null) return null;
             return schedule.EndDate != default ? schedule.EndDate : schedule.StartDate;
         }
@@ -297,7 +304,7 @@ public class GetPublicProjectDetailQueryHandler(IUnitOfWork unitOfWork)
 
         var effectiveStatus = isProjectClosed ? "Closed" : (isProjectClosingSoon ? "ClosingSoon" : "Open");
 
-        var categoryName = project.BiddingDocument?.ProcurementCategory?.Name
+        var categoryName = roundBiddingDoc?.ProcurementCategory?.Name
             ?? project.ProcurementMode?.ProcurementCategory?.Name
             ?? "Goods";
 
@@ -324,10 +331,12 @@ public class GetPublicProjectDetailQueryHandler(IUnitOfWork unitOfWork)
         var dto = new PublicProjectDetailDto
         {
             Id                     = project.Id,
+            BiddingRoundId         = activeRound?.Id,
+            RoundNumber            = activeRound?.RoundNumber,
             Title                  = project.Title,
             ContractNo             = project.ContractNo ?? (project.ConsolidatedPR != null ? project.ConsolidatedPR.CPRNumber : string.Empty),
-            ABC                    = project.ABC,
-            ModeOfProcurement      = project.ProcurementMode?.Name ?? string.Empty,
+            ABC                    = activeRound?.SnapshotABC ?? project.ABC,
+            ModeOfProcurement      = activeRound?.SnapshotProcurementModeName ?? project.ProcurementMode?.Name ?? string.Empty,
             Status                 = effectiveStatus,
             PricingStructure       = pricingStructure,
             ProcurementCategory    = categoryName,

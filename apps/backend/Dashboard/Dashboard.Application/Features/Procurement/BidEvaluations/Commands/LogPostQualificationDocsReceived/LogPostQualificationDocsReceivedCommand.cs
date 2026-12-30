@@ -7,5 +7,6 @@ namespace ERPEZ.Application.Features.Procurement.BidEvaluations.Commands.LogPost
 public record LogPostQualificationDocsReceivedCommand : IRequest<ApiResponse<Guid>>
 {
     public Guid ProjectId { get; init; }
+    public Guid? BiddingRoundId { get; init; }
     public required LogPostQualificationDocsReceivedRequest Request { get; init; }
 }

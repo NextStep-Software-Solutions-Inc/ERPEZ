@@ -5,4 +5,4 @@ using MediatR;
 
 namespace ERPEZ.Application.Features.Procurement.BidEvaluations.Queries.GetProjectBidEvaluation;
 
-public record GetProjectBidEvaluationQuery(Guid ProjectId) : IRequest<ApiResponse<BiddingEvaluationResponse>>;
+public record GetProjectBidEvaluationQuery(Guid ProjectId, Guid? BiddingRoundId = null) : IRequest<ApiResponse<BiddingEvaluationResponse>>;

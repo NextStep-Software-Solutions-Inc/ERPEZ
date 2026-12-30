@@ -56,20 +56,61 @@ public class CreateNoticeOfAwardCommandHandler(IUnitOfWork unitOfWork)
         Guid supplierId = Guid.Empty;
         decimal awardedAmount = 0m;
         string awardCriterion = "LCRB";
+        Guid? resolvedBiddingRoundId = bacRes.BiddingRoundId;
 
         if (isPublicBidding)
         {
-            // Authoritative Public Bidding Handshake:
-            // Locate BiddingAwardRecommendation via direct FK on resolution or by ProcurementProjectId
-            var awardRec = bacRes.BiddingAwardRecommendationId.HasValue
-                ? await unitOfWork.BiddingAwardRecommendationRepository.FindAsync(a => a.Id == bacRes.BiddingAwardRecommendationId.Value && !a.IsDeleted, cancellationToken)
-                : await unitOfWork.BiddingAwardRecommendationRepository.FindAsync(a => a.ProcurementProjectId == project.Id && !a.IsDeleted, cancellationToken);
+            // Authoritative Public Bidding Handshake (Phase A.2.1b H-4):
+            // 1. Prefer direct FK BiddingAwardRecommendationId on BACResolution (verifying project + round alignment).
+            // 2. If resolution has explicit BiddingRoundId, match ONLY that round's award recommendation (no AOB fallback).
+            // 3. If both are null, permit project-level fallback ONLY under temporary Option B (exactly one Round 1 exists).
+            BiddingAwardRecommendation? awardRec = null;
+            if (bacRes.BiddingAwardRecommendationId.HasValue)
+            {
+                awardRec = await unitOfWork.BiddingAwardRecommendationRepository
+                    .FindAsync(a => a.Id == bacRes.BiddingAwardRecommendationId.Value && !a.IsDeleted, cancellationToken);
+
+                if (awardRec == null ||
+                    awardRec.ProcurementProjectId != project.Id ||
+                    (bacRes.BiddingRoundId.HasValue && awardRec.BiddingRoundId != bacRes.BiddingRoundId.Value))
+                {
+                    return ApiResponse<Guid>.Fail(
+                        "Cannot create Notice of Award: the referenced Bidding Award Recommendation does not match this BAC Resolution's project and bidding round.");
+                }
+            }
+            else if (bacRes.BiddingRoundId.HasValue)
+            {
+                awardRec = await unitOfWork.BiddingAwardRecommendationRepository
+                    .FindAsync(a => a.ProcurementProjectId == project.Id && a.BiddingRoundId == bacRes.BiddingRoundId.Value && !a.IsDeleted, cancellationToken);
+
+                if (awardRec == null)
+                {
+                    return ApiResponse<Guid>.Fail(
+                        "Cannot create Notice of Award: no authoritative Bidding Award Recommendation exists for the bidding round associated with this BAC Resolution.");
+                }
+            }
+            else
+            {
+                var projectRounds = unitOfWork.BiddingRoundRepository != null
+                    ? await unitOfWork.BiddingRoundRepository.GetByProjectIdAsync(project.Id, cancellationToken)
+                    : [];
+
+                if (projectRounds.Count > 1 || (projectRounds.Count == 1 && projectRounds[0].RoundNumber != 1))
+                {
+                    return ApiResponse<Guid>.Fail(
+                        "Cannot create Notice of Award: multiple bidding rounds exist for this project and the selected BAC Resolution is not explicitly linked to a bidding round or award recommendation.");
+                }
+
+                awardRec = await unitOfWork.BiddingAwardRecommendationRepository
+                    .FindAsync(a => a.ProcurementProjectId == project.Id && !a.IsDeleted, cancellationToken);
+            }
 
             if (awardRec != null)
             {
                 supplierId = awardRec.WinningSupplierId;
                 awardedAmount = awardRec.AwardedAmount;
                 awardCriterion = awardRec.AwardCriterion;
+                resolvedBiddingRoundId = awardRec.BiddingRoundId != Guid.Empty ? awardRec.BiddingRoundId : resolvedBiddingRoundId;
             }
             else
             {
@@ -126,6 +167,7 @@ public class CreateNoticeOfAwardCommandHandler(IUnitOfWork unitOfWork)
             NOANumber = noaNumber,
             BACResolutionId = bacRes.Id,
             ProcurementProjectId = project.Id,
+            BiddingRoundId = resolvedBiddingRoundId,
             SupplierId = supplierId,
             NOADate = request.Date != default ? request.Date : DateOnly.FromDateTime(DateTime.UtcNow),
             BidDate = request.DateBid != default ? request.DateBid : DateOnly.FromDateTime(DateTime.UtcNow),

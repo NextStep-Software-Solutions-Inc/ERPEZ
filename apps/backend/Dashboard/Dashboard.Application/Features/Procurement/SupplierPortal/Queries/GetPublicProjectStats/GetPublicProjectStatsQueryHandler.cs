@@ -15,14 +15,15 @@ public class GetPublicProjectStatsQueryHandler(IUnitOfWork unitOfWork)
     public async Task<ApiResponse<PublicProjectStatsDto>> Handle(
         GetPublicProjectStatsQuery request, CancellationToken cancellationToken)
     {
-        var projects = await unitOfWork.ProcurementProjectRepository.Query()
-            .Include(p => p.BiddingDocument)
+        var projects = (await unitOfWork.ProcurementProjectRepository.Query()
+            .Include(p => p.BiddingDocuments.Where(d => !d.IsDeleted))
+            .Include(p => p.BiddingRounds.Where(r => !r.IsDeleted))
             .Include(p => p.ProcurementMode)
             .Include(p => p.ConsolidatedPR)
             .Include(p => p.BiddingActivitySchedules)
                 .ThenInclude(s => s.ProcurementActivityType)
             .Where(p => !p.IsDeleted && (
-                (p.BiddingDocument != null && p.BiddingDocument.Status == "Posted")
+                p.BiddingDocuments.Any(d => !d.IsDeleted && d.Status == "Posted")
                 || p.Status == "Posted"
                 || p.Status == "ROUTED_TO_PORTAL"
                 || p.Status == "Active"
@@ -30,14 +31,27 @@ public class GetPublicProjectStatsQueryHandler(IUnitOfWork unitOfWork)
                 || p.Status == "Open"
                 || p.Status == "ClosingSoon"
                 || p.Status == "Closed"))
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken));
+
+        var roundValidator = new ERPEZ.Application.Services.BiddingRoundContextValidator(unitOfWork);
+        var allowedListingStatuses = new[] { "Posted", "ROUTED_TO_PORTAL", "Active", "Published", "Open", "ClosingSoon", "Closed" };
+        projects = projects.Where(p =>
+        {
+            var activeRound = p.BiddingRounds.FirstOrDefault(r => !r.IsDeleted && r.Status == BiddingRoundStatus.Active);
+            var isCompetitive = roundValidator.IsCompetitiveBiddingMode(p.ProcurementMode?.Name);
+            return ERPEZ.Application.Services.BiddingRoundContextValidator.IsPubliclyVisibleForPortal(
+                p, activeRound, isCompetitive, allowedListingStatuses);
+        }).ToList();
 
         var nowUtc = DateTime.UtcNow;
 
         DateTime? GetProjectDeadline(ProcurementProject p)
         {
+            var activeRound = p.BiddingRounds.FirstOrDefault(r => !r.IsDeleted && r.Status == BiddingRoundStatus.Active);
             var schedule = p.BiddingActivitySchedules
-                .FirstOrDefault(s => s.ProcurementActivityType?.SystemRole == ProcurementActivitySystemRole.SubmissionOpeningOfBids);
+                .FirstOrDefault(s => !s.IsDeleted &&
+                                     s.ProcurementActivityType?.SystemRole == ProcurementActivitySystemRole.SubmissionOpeningOfBids &&
+                                     (activeRound == null || s.BiddingRoundId == activeRound.Id));
             return schedule != null
                 ? (schedule.EndDate != default ? (DateTime?)schedule.EndDate : schedule.StartDate)
                 : null;
@@ -60,8 +74,14 @@ public class GetPublicProjectStatsQueryHandler(IUnitOfWork unitOfWork)
 
         var activeProjects = projects.Where(p => !IsProjectClosed(p)).ToList();
 
-        var svpCount = activeProjects.Count(p => GetPublicProjectsQueryHandler.IsSvp(p.ProcurementMode?.Name, p.ContractNo));
-        var publicBiddingCount = activeProjects.Count(p => GetPublicProjectsQueryHandler.IsPublicBidding(p.ProcurementMode?.Name, p.ContractNo));
+        string? ResolveModeName(ProcurementProject p)
+        {
+            var activeRound = p.BiddingRounds.FirstOrDefault(r => !r.IsDeleted && r.Status == BiddingRoundStatus.Active);
+            return activeRound?.SnapshotProcurementModeName ?? p.ProcurementMode?.Name;
+        }
+
+        var svpCount = activeProjects.Count(p => GetPublicProjectsQueryHandler.IsSvp(ResolveModeName(p), p.ContractNo));
+        var publicBiddingCount = activeProjects.Count(p => GetPublicProjectsQueryHandler.IsPublicBidding(ResolveModeName(p), p.ContractNo));
         var closedProjectCount = projects.Count(IsProjectClosed);
         var closingSoonProjectCount = projects.Count(IsProjectClosingSoon);
 

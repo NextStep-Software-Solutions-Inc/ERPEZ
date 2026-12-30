@@ -19,13 +19,14 @@ public class GetPublicProjectsQueryHandler(IUnitOfWork unitOfWork)
 
         // 1. Query public ProcurementProjects (Public Bidding & posted projects)
         var projectsQuery = unitOfWork.ProcurementProjectRepository.Query()
-            .Include(p => p.BiddingDocument)
+            .Include(p => p.BiddingDocuments.Where(d => !d.IsDeleted))
+            .Include(p => p.BiddingRounds.Where(r => !r.IsDeleted))
             .Include(p => p.ProcurementMode)
             .Include(p => p.ConsolidatedPR)
             .Include(p => p.BiddingActivitySchedules)
                 .ThenInclude(s => s.ProcurementActivityType)
             .Where(p => !p.IsDeleted && (
-                (p.BiddingDocument != null && p.BiddingDocument.Status == "Posted")
+                p.BiddingDocuments.Any(d => !d.IsDeleted && d.Status == "Posted")
                 || p.Status == "Posted"
                 || p.Status == "ROUTED_TO_PORTAL"
                 || p.Status == "Active"
@@ -43,12 +44,26 @@ public class GetPublicProjectsQueryHandler(IUnitOfWork unitOfWork)
         }
 
         var rawProjects = await projectsQuery.ToListAsync(cancellationToken);
+        var roundValidator = new ERPEZ.Application.Services.BiddingRoundContextValidator(unitOfWork);
+        var allowedListingStatuses = new[] { "Posted", "ROUTED_TO_PORTAL", "Active", "Published", "Open", "ClosingSoon", "Closed" };
+        rawProjects = rawProjects.Where(p =>
+        {
+            var activeRound = p.BiddingRounds.FirstOrDefault(r => !r.IsDeleted && r.Status == BiddingRoundStatus.Active);
+            var isCompetitive = roundValidator.IsCompetitiveBiddingMode(p.ProcurementMode?.Name);
+            return ERPEZ.Application.Services.BiddingRoundContextValidator.IsPubliclyVisibleForPortal(
+                p, activeRound, isCompetitive, allowedListingStatuses);
+        }).ToList();
         var nowUtc = DateTime.UtcNow;
 
         var projectDtos = rawProjects.Select(p =>
         {
+            var activeRound = p.BiddingRounds.FirstOrDefault(r => !r.IsDeleted && r.Status == BiddingRoundStatus.Active);
+
             var submissionSchedule = p.BiddingActivitySchedules
-                .FirstOrDefault(s => s.ProcurementActivityType != null && s.ProcurementActivityType.SystemRole == ProcurementActivitySystemRole.SubmissionOpeningOfBids);
+                .FirstOrDefault(s => !s.IsDeleted &&
+                                     s.ProcurementActivityType != null &&
+                                     s.ProcurementActivityType.SystemRole == ProcurementActivitySystemRole.SubmissionOpeningOfBids &&
+                                     (activeRound == null || s.BiddingRoundId == activeRound.Id));
 
             var submissionDeadline = submissionSchedule != null
                 ? (submissionSchedule.EndDate != default ? (DateTime?)submissionSchedule.EndDate : submissionSchedule.StartDate)
@@ -66,14 +81,19 @@ public class GetPublicProjectsQueryHandler(IUnitOfWork unitOfWork)
             return new PublicProjectListItemDto
             {
                 Id                = p.Id,
+                BiddingRoundId    = activeRound?.Id,
+                RoundNumber       = activeRound?.RoundNumber,
                 Title             = p.Title,
                 ContractNo        = p.ContractNo ?? (p.ConsolidatedPR != null ? p.ConsolidatedPR.CPRNumber : string.Empty),
-                ABC               = p.ABC,
-                ModeOfProcurement = p.ProcurementMode != null ? p.ProcurementMode.Name : string.Empty,
+                ABC               = activeRound?.SnapshotABC ?? p.ABC,
+                ModeOfProcurement = activeRound?.SnapshotProcurementModeName ?? (p.ProcurementMode != null ? p.ProcurementMode.Name : string.Empty),
                 Status            = status,
                 SubmissionDeadline = submissionDeadline,
                 DatePosted = p.BiddingActivitySchedules
-                    .Where(s => s.ProcurementActivityType != null && s.ProcurementActivityType.SystemRole == ProcurementActivitySystemRole.AdvertisementPosting)
+                    .Where(s => !s.IsDeleted &&
+                                s.ProcurementActivityType != null &&
+                                s.ProcurementActivityType.SystemRole == ProcurementActivitySystemRole.AdvertisementPosting &&
+                                (activeRound == null || s.BiddingRoundId == activeRound.Id))
                     .Select(s => (DateTime?)s.StartDate)
                     .FirstOrDefault() ?? p.UpdatedAt ?? p.CreatedAt
             };

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using ERPEZ.Application.Features.Procurement.BidEvaluations.Dtos;
 using ERPEZ.Application.Features.Procurement.Projects.Queries.GetProjectSupplierApplications;
 using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -15,7 +16,8 @@ namespace ERPEZ.Application.Features.Procurement.BidEvaluations.Queries.GetProje
 
 public class GetProjectBidEvaluationQueryHandler(
     IUnitOfWork unitOfWork,
-    IEnvelopeConfidentialityGuard? envelopeConfidentialityGuard = null)
+    IEnvelopeConfidentialityGuard? envelopeConfidentialityGuard = null,
+    IBiddingRoundContextValidator? roundContextValidator = null)
     : IRequestHandler<GetProjectBidEvaluationQuery, ApiResponse<BiddingEvaluationResponse>>
 {
     public async Task<ApiResponse<BiddingEvaluationResponse>> Handle(GetProjectBidEvaluationQuery request, CancellationToken cancellationToken)
@@ -24,11 +26,18 @@ public class GetProjectBidEvaluationQueryHandler(
             .GetByIdAsync(request.ProjectId, cancellationToken)
             ?? throw new NotFoundException("Procurement project not found.");
 
+        var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+        var round = await validator.ResolveAndValidateAsync(
+            request.ProjectId,
+            request.BiddingRoundId,
+            BiddingRoundStageRequirement.ReadOnly,
+            cancellationToken);
+
         var evaluation = await unitOfWork.BiddingEvaluationRepository
-            .GetByProjectIdWithDetailsAsync(request.ProjectId, cancellationToken);
+            .GetByRoundIdWithDetailsAsync(request.ProjectId, round.Id, cancellationToken);
 
         var awardRecommendations = await unitOfWork.BiddingAwardRecommendationRepository
-            .FindAllAsync(a => a.ProcurementProjectId == request.ProjectId && !a.IsDeleted, cancellationToken);
+            .FindAllAsync(a => a.ProcurementProjectId == request.ProjectId && a.BiddingRoundId == round.Id && !a.IsDeleted, cancellationToken);
 
         var awardRec = awardRecommendations.FirstOrDefault();
 
@@ -36,8 +45,10 @@ public class GetProjectBidEvaluationQueryHandler(
         {
             Id = evaluation?.Id ?? Guid.Empty,
             ProcurementProjectId = project.Id,
+            BiddingRoundId = round.Id,
+            RoundNumber = round.RoundNumber,
             ProjectName = project.Title,
-            ABC = project.ABC,
+            ABC = round.SnapshotABC > 0 ? round.SnapshotABC : project.ABC,
             AwardCriterion = evaluation?.AwardCriterion ?? string.Empty,
             TechnicalWeight = evaluation?.TechnicalWeight,
             FinancialWeight = evaluation?.FinancialWeight,
@@ -53,13 +64,16 @@ public class GetProjectBidEvaluationQueryHandler(
             var winningSupplier = await unitOfWork.SupplierRepository
                 .GetByIdAsync(awardRec.WinningSupplierId, cancellationToken);
 
-            var awardBacRes = project.BACResolutions
-                .FirstOrDefault(r => r.BiddingAwardRecommendationId == awardRec.Id || string.Equals(r.ResolutionType, "award-recommendation", StringComparison.OrdinalIgnoreCase));
+            // Phase A.2.1b (M-3): Explicitly query BACResolutionRepository so ResolutionNumber is always populated on a fresh DbContext.
+            var awardBacRes = (await unitOfWork.BACResolutionRepository
+                .FindAllAsync(r => r.ProcurementProjectId == project.Id && r.BiddingAwardRecommendationId == awardRec.Id && !r.IsDeleted, cancellationToken))
+                .FirstOrDefault();
 
             response.AwardRecommendation = new BiddingAwardRecommendationResponse
             {
                 Id = awardRec.Id,
                 ProcurementProjectId = awardRec.ProcurementProjectId,
+                BiddingRoundId = awardRec.BiddingRoundId,
                 WinningSupplierId = awardRec.WinningSupplierId,
                 WinningSupplierName = winningSupplier?.Name ?? "Winning Supplier",
                 BiddingPostQualificationId = awardRec.BiddingPostQualificationId,
@@ -86,6 +100,9 @@ public class GetProjectBidEvaluationQueryHandler(
                     var isEnv2Accessible = envelopeConfidentialityGuard != null
                         ? envelopeConfidentialityGuard.IsEnvelope2Accessible(opening)
                         : (opening != null && !opening.IsDeleted &&
+                           opening.BiddingActivitySchedule != null && !opening.BiddingActivitySchedule.IsDeleted &&
+                           opening.BiddingActivitySchedule.ProcurementProjectId == project.Id &&
+                           opening.BiddingActivitySchedule.BiddingRoundId == round.Id &&
                            string.Equals(opening.Envelope1Result, "Passed", StringComparison.OrdinalIgnoreCase) &&
                            opening.Envelope2Opened);
                     var appDocs = submission?.PublicSupplierApplication?.UploadedDocuments;
@@ -143,14 +160,17 @@ public class GetProjectBidEvaluationQueryHandler(
         }
         else
         {
-            // If evaluation hasn't been executed yet, list passing opened bids in draft format
+            // If evaluation hasn't been executed yet, list passing opened bids in draft format for this round only
             var submissions = await unitOfWork.BiddingSubmissionRepository
-                .GetByProjectIdWithDetailsAsync(request.ProjectId, cancellationToken);
+                .GetByRoundIdWithDetailsAsync(request.ProjectId, round.Id, cancellationToken);
 
             var passingSubmissions = submissions
                 .Where(s => envelopeConfidentialityGuard != null
                     ? envelopeConfidentialityGuard.IsEnvelope2Accessible(s.BidOpeningRecord)
                     : (s.BidOpeningRecord != null && !s.BidOpeningRecord.IsDeleted &&
+                       s.BidOpeningRecord.BiddingActivitySchedule != null && !s.BidOpeningRecord.BiddingActivitySchedule.IsDeleted &&
+                       s.BidOpeningRecord.BiddingActivitySchedule.ProcurementProjectId == project.Id &&
+                       s.BidOpeningRecord.BiddingActivitySchedule.BiddingRoundId == round.Id &&
                        string.Equals(s.BidOpeningRecord.Envelope1Result, "Passed", StringComparison.OrdinalIgnoreCase) &&
                        s.BidOpeningRecord.Envelope2Opened))
                 .ToList();

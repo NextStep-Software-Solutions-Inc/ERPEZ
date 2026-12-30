@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using ERPEZ.Application.Features.Procurement.BiddingSchedules.Dtos;
 using ERPEZ.Application.Features.Procurement.BiddingSchedules.Queries.GetBiddingScheduleByResolutionId;
 using ERPEZ.Application.Features.Procurement.BiddingSchedules.Services;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
 using ERPEZ.Domain.Entities.Procurement;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
@@ -17,10 +19,13 @@ public record RegenerateBiddingScheduleCommand(
     Guid BacResolutionId,
     string IbPostingDate,
     string ProcurementCategory,
-    string CreatedBy
+    string CreatedBy,
+    Guid? BiddingRoundId = null
 ) : IRequest<ApiResponse<BiddingScheduleResponse>>;
 
-public class RegenerateBiddingScheduleCommandHandler(IUnitOfWork unitOfWork)
+public class RegenerateBiddingScheduleCommandHandler(
+    IUnitOfWork unitOfWork,
+    IBiddingRoundContextValidator? roundContextValidator = null)
     : IRequestHandler<RegenerateBiddingScheduleCommand, ApiResponse<BiddingScheduleResponse>>
 {
     public async Task<ApiResponse<BiddingScheduleResponse>> Handle(
@@ -39,17 +44,43 @@ public class RegenerateBiddingScheduleCommandHandler(IUnitOfWork unitOfWork)
             return ApiResponse<BiddingScheduleResponse>.Fail($"BAC Resolution '{request.BacResolutionId}' not found.");
         }
 
-        var existingSchedules = await unitOfWork.BiddingActivityScheduleRepository
-            .FindAllAsync(s => s.BACResolutionId == bacResolution.Id || s.ProcurementProjectId == bacResolution.ProcurementProjectId, cancellationToken);
+        var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+        BiddingRound? targetRound = null;
+        if (unitOfWork.BiddingRoundRepository != null)
+        {
+            var existingRounds = await unitOfWork.BiddingRoundRepository
+                .GetByProjectIdAsync(bacResolution.ProcurementProjectId, cancellationToken);
+            if (request.BiddingRoundId.HasValue || existingRounds.Count > 0)
+            {
+                targetRound = await validator.ResolveAndValidateAsync(
+                    bacResolution.ProcurementProjectId,
+                    request.BiddingRoundId,
+                    BiddingRoundStageRequirement.DraftOnly,
+                    cancellationToken);
+            }
+        }
+
+        // Phase A.2.1b (C-3): Include the target round's milestones AND this resolution's draft post-award
+        // milestones (BiddingRoundId == null) so regeneration never leaks duplicate post-award rows,
+        // while strictly preserving any other round's schedules.
+        var existingSchedules = targetRound != null
+            ? await unitOfWork.BiddingActivityScheduleRepository
+                .FindAllAsync(s => s.ProcurementProjectId == bacResolution.ProcurementProjectId &&
+                                   !s.IsDeleted &&
+                                   (s.BiddingRoundId == targetRound.Id ||
+                                    (s.BACResolutionId == bacResolution.Id && s.BiddingRoundId == null)), cancellationToken)
+            : await unitOfWork.BiddingActivityScheduleRepository
+                .FindAllAsync(s => (s.BACResolutionId == bacResolution.Id || s.ProcurementProjectId == bacResolution.ProcurementProjectId) && !s.IsDeleted, cancellationToken);
 
         if (existingSchedules.Count == 0)
         {
             return ApiResponse<BiddingScheduleResponse>.Fail($"No schedule found for resolution '{request.BacResolutionId}'.");
         }
 
-        var first = existingSchedules[0];
-        if ((first.ScheduleStatus ?? "draft").Equals("confirmed", StringComparison.OrdinalIgnoreCase) ||
-            (first.ScheduleStatus ?? "draft").Equals("locked", StringComparison.OrdinalIgnoreCase))
+        if (existingSchedules.Any(s =>
+                s.IsLocked ||
+                (s.ScheduleStatus ?? "draft").Equals("confirmed", StringComparison.OrdinalIgnoreCase) ||
+                (s.ScheduleStatus ?? "draft").Equals("locked", StringComparison.OrdinalIgnoreCase)))
         {
             return ApiResponse<BiddingScheduleResponse>.Fail("Only draft schedules can be regenerated. Confirmed or locked schedules are immutable.");
         }
@@ -62,7 +93,7 @@ public class RegenerateBiddingScheduleCommandHandler(IUnitOfWork unitOfWork)
                 "Cannot regenerate bidding schedule because one or more milestones are already referenced by a Bid Opening record.");
         }
 
-        Guid? biddingRoundId = existingSchedules.FirstOrDefault(s => s.BiddingRoundId.HasValue)?.BiddingRoundId;
+        Guid? biddingRoundId = targetRound?.Id ?? existingSchedules.FirstOrDefault(s => s.BiddingRoundId.HasValue)?.BiddingRoundId;
 
         if (!DateOnly.TryParse(request.IbPostingDate, out var ibDate))
         {
@@ -94,21 +125,24 @@ public class RegenerateBiddingScheduleCommandHandler(IUnitOfWork unitOfWork)
                 var project = await unitOfWork.ProcurementProjectRepository.GetByIdAsync(bacResolution.ProcurementProjectId, cancellationToken);
                 if (project != null)
                 {
-                    biddingRoundId = (await unitOfWork.BiddingRoundRepository.EnsureRound1Async(project, cancellationToken)).Id;
+                    targetRound = await unitOfWork.BiddingRoundRepository.EnsureRound1Async(project, cancellationToken);
+                    biddingRoundId = targetRound.Id;
                 }
             }
 
-            // Remove existing milestones
+            // Remove ONLY the target round's existing milestones (never wipe other rounds)
             unitOfWork.BiddingActivityScheduleRepository.RemoveRange(existingSchedules);
 
             foreach (var (actType, computedDate) in computed)
             {
                 var dateTime = DateTime.SpecifyKind(computedDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
+                var isPostAward = validator.IsPostAwardSystemRole(actType.SystemRole);
 
                 var entity = new BiddingActivitySchedule
                 {
                     ProcurementProjectId = bacResolution.ProcurementProjectId,
-                    BiddingRoundId = biddingRoundId,
+                    BiddingRoundId = isPostAward ? null : biddingRoundId,
+                    BiddingRound = isPostAward ? null : targetRound,
                     ProcurementActivityTypeId = actType.Id,
                     BACResolutionId = bacResolution.Id,
                     StartDate = dateTime,

@@ -7,5 +7,6 @@ namespace ERPEZ.Application.Features.Procurement.BidEvaluations.Commands.RecordP
 public record RecordPostQualificationResultCommand : IRequest<ApiResponse<Guid>>
 {
     public Guid ProjectId { get; init; }
+    public Guid? BiddingRoundId { get; init; }
     public required RecordPostQualificationResultRequest Request { get; init; }
 }

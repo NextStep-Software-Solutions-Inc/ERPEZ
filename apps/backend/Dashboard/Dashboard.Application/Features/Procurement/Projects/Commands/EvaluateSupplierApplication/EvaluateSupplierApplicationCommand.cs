@@ -1,4 +1,6 @@
 using ERPEZ.Application.Features.Procurement.Projects.Queries.GetProjectSupplierApplications;
+using ERPEZ.Application.Interfaces.Services;
+using ERPEZ.Application.Services;
 using ERPEZ.Domain.Interfaces;
 using ERPEZ.Shared.Common;
 using ERPEZ.Shared.Exceptions;
@@ -21,9 +23,14 @@ public record EvaluateSupplierApplicationCommand : IRequest<ApiResponse<ProjectS
     public EvaluateSupplierApplicationRequest Request { get; init; } = new();
 }
 
-public class EvaluateSupplierApplicationCommandHandler(IUnitOfWork unitOfWork)
+public class EvaluateSupplierApplicationCommandHandler(
+    IUnitOfWork unitOfWork,
+    IEnvelopeConfidentialityGuard envelopeConfidentialityGuard,
+    IBiddingRoundContextValidator? roundContextValidator = null)
     : IRequestHandler<EvaluateSupplierApplicationCommand, ApiResponse<ProjectSupplierApplicationDto>>
 {
+    private readonly IEnvelopeConfidentialityGuard confidentialityGuard =
+        envelopeConfidentialityGuard ?? throw new ArgumentNullException(nameof(envelopeConfidentialityGuard));
     public async Task<ApiResponse<ProjectSupplierApplicationDto>> Handle(
         EvaluateSupplierApplicationCommand command, CancellationToken cancellationToken)
     {
@@ -41,6 +48,7 @@ public class EvaluateSupplierApplicationCommandHandler(IUnitOfWork unitOfWork)
 
         // 1. Check if it's a Public Portal Application
         var application = await unitOfWork.PublicSupplierApplicationRepository.Query()
+            .Include(a => a.BiddingRound)
             .Include(a => a.UploadedDocuments)
                 .ThenInclude(d => d.ChecklistItem)
                     .ThenInclude(c => c.MasterDocumentType)
@@ -50,6 +58,18 @@ public class EvaluateSupplierApplicationCommandHandler(IUnitOfWork unitOfWork)
 
         if (application != null)
         {
+            // Phase A.2.1b (C-2): Only enforce ActiveOnly BiddingRound when the application is round-scoped
+            // (non-competitive SVP/Shopping applications have BiddingRoundId == null and must remain evaluable).
+            if (application.BiddingRoundId.HasValue)
+            {
+                var validator = roundContextValidator ?? new BiddingRoundContextValidator(unitOfWork);
+                await validator.ResolveAndValidateAsync(
+                    command.ProjectId,
+                    application.BiddingRoundId.Value,
+                    BiddingRoundStageRequirement.ActiveOnly,
+                    cancellationToken);
+            }
+
             application.Status = normalizedStatus;
             application.Remarks = command.Request.Remarks;
             application.EvaluatedBy = command.Request.EvaluatedBy ?? "BAC Officer";
@@ -59,10 +79,34 @@ public class EvaluateSupplierApplicationCommandHandler(IUnitOfWork unitOfWork)
             unitOfWork.PublicSupplierApplicationRepository.Update(application);
             await unitOfWork.SaveChangesAsync(cancellationToken);
 
+            var submission = application.BiddingRoundId.HasValue
+                ? await unitOfWork.BiddingSubmissionRepository.Query()
+                    .Include(bs => bs.BidOpeningRecord)
+                        .ThenInclude(o => o!.BiddingActivitySchedule)
+                    .FirstOrDefaultAsync(
+                        bs => bs.ProcurementProjectId == command.ProjectId &&
+                              bs.BiddingRoundId == application.BiddingRoundId.Value &&
+                              bs.PublicSupplierApplicationId == application.Id &&
+                              !bs.IsDeleted,
+                        cancellationToken)
+                : null;
+
+            var opening = submission?.BidOpeningRecord;
+            if (opening != null && submission != null)
+            {
+                opening.BiddingSubmission ??= submission;
+            }
+
+            var isFinancialOpened = !application.BiddingRoundId.HasValue
+                ? true
+                : confidentialityGuard.IsEnvelope2Accessible(opening);
+
             var dto = new ProjectSupplierApplicationDto
             {
                 Id = application.Id,
                 ProjectId = application.ProcurementProjectId,
+                BiddingRoundId = application.BiddingRoundId,
+                RoundNumber = application.BiddingRound?.RoundNumber,
                 Source = "PublicPortal",
                 SupplierName = application.CompanyName,
                 ContactPerson = application.ContactPerson,
@@ -72,22 +116,28 @@ public class EvaluateSupplierApplicationCommandHandler(IUnitOfWork unitOfWork)
                 BusinessAddress = application.BusinessAddress,
                 EvaluationStatus = application.Status,
                 SubmittedAt = application.SubmittedAt,
-                TotalBidAmount = 0,
+                IsFinancialOpened = isFinancialOpened,
+                TotalBidAmount = isFinancialOpened ? (submission?.OriginalProposedAmount ?? 0) : null,
                 Remarks = application.Remarks,
                 EvaluatedBy = application.EvaluatedBy,
                 EvaluatedAt = application.EvaluatedAt,
-                Documents = application.UploadedDocuments.Select(d => new ApplicationDocumentDto
+                Documents = application.UploadedDocuments.Select(d =>
                 {
-                    Id = d.Id,
-                    ChecklistItemId = d.ChecklistItemId,
-                    Name = d.ChecklistItem?.MasterDocumentType?.Name ?? d.ChecklistItem?.CustomDocumentName ?? d.OriginalFileName,
-                    Type = System.IO.Path.GetExtension(d.OriginalFileName).TrimStart('.').ToUpperInvariant(),
-                    Size = 0,
-                    UploadedAt = d.UploadedAt,
-                    Url = d.BlobStorageUrl,
-                    EnvelopeType = d.ChecklistItem != null && d.ChecklistItem.EnvelopeType != 0
+                    var envType = d.ChecklistItem != null && d.ChecklistItem.EnvelopeType != 0
                         ? d.ChecklistItem.EnvelopeType
-                        : (d.ChecklistItem?.MasterDocumentType?.EnvelopeType ?? 1)
+                        : (d.ChecklistItem?.MasterDocumentType?.EnvelopeType ?? 1);
+
+                    return new ApplicationDocumentDto
+                    {
+                        Id = d.Id,
+                        ChecklistItemId = d.ChecklistItemId,
+                        Name = d.ChecklistItem?.MasterDocumentType?.Name ?? d.ChecklistItem?.CustomDocumentName ?? d.OriginalFileName,
+                        Type = System.IO.Path.GetExtension(d.OriginalFileName).TrimStart('.').ToUpperInvariant(),
+                        Size = 0,
+                        UploadedAt = d.UploadedAt,
+                        Url = envType == 2 && !isFinancialOpened ? null : d.BlobStorageUrl,
+                        EnvelopeType = envType
+                    };
                 }).ToList()
             };
 
