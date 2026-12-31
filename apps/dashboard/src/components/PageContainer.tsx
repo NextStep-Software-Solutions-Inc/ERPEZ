@@ -13,6 +13,7 @@ interface PageContainerProps {
   /** plural-friendly prop for passing multiple action elements */
   actions?: ReactNode
   children: ReactNode
+  breadcrumbs?: ReactNode
   backTo?:
   | boolean
   | keyof FileRoutesByTo
@@ -29,6 +30,7 @@ export function PageContainer({
   action,
   actions,
   children,
+  breadcrumbs,
   backTo,
   backLabel,
   forTable = false,
@@ -38,15 +40,17 @@ export function PageContainer({
 
   const actionNode = actions ?? action
   return (
-    <div className={cn('p-2', forTable ? 'space-y-0' : 'space-y-8')}>
+    <div className={cn('p-2', forTable ? 'space-y-0' : 'space-y-6')}>
       {!hideHeader && (
-        <div className="flex items-center justify-between bg-white rounded-lg p-4 border border-gray-100">
-          <div>
-            {backTo && (
+        <div className="flex items-center justify-between bg-card text-card-foreground rounded-xl p-4 border border-border shadow-2xs transition-colors">
+          <div className="min-w-0 flex-1">
+            {breadcrumbs ? (
+              <div className="mb-2.5">{breadcrumbs}</div>
+            ) : backTo ? (
               <div className="flex items-center">
                 <Button
                   variant="outline"
-                  className="mb-2 p-2 text-sm"
+                  className="mb-2.5 px-3 py-1.5 text-xs font-bold text-foreground border-border bg-background hover:bg-muted hover:text-foreground transition-all shadow-2xs gap-1.5 flex items-center cursor-pointer"
                   onClick={() => {
                     if (typeof backTo === 'string') {
                       router.navigate({ to: backTo }) 
@@ -57,21 +61,14 @@ export function PageContainer({
                     }
                   }}
                 >
-                  {backLabel ? (
-                    <>
-                      <MoveLeft /> {backLabel}
-                    </>
-                  ) : (
-                    <>
-                      <MoveLeft /> Back
-                    </>
-                  )}
+                  <MoveLeft className="w-3.5 h-3.5 text-primary" />
+                  {backLabel || 'Back to WFP'}
                 </Button>
               </div>
-            )}
-            <h1 className="text-2xl font-bold">{title}</h1>
+            ) : null}
+            <h1 className="text-xl sm:text-2xl font-extrabold text-foreground tracking-tight">{title}</h1>
             {description && (
-              <p className="text-muted-foreground pt-2">{description}</p>
+              <p className="text-xs sm:text-sm text-muted-foreground pt-1 font-normal">{description}</p>
             )}
           </div>
           {actionNode && <div>{actionNode}</div>}

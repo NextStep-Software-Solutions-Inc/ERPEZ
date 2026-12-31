@@ -1,11 +1,10 @@
 /**
  * Admin APRs Table Column Definitions
- * Columns: APR Number, Office, Status, Request Date, Total Amount, Submitted By, Actions
+ * Columns: APR Number, Office, Status, Request Date, Total Amount, Items, Actions
  */
 
 import { createColumnHelper } from '@tanstack/react-table'
 import { format } from 'date-fns'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -14,25 +13,18 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { MoreVertical, Eye, Check, RotateCcw } from 'lucide-react'
-import type { APRMaster, APRStatus } from '../types'
+import { MoreVertical, Eye, Check, RotateCcw, Download } from 'lucide-react'
+import { toast } from 'sonner'
+import { generateAndDownloadAprDocument } from '../handlers/generateAprDocumentRequest'
+import { APRStatusBadge } from '../components/APRStatusBadge'
+import { normalizeAPRStatus } from '../utils'
 
-const columnHelper = createColumnHelper<APRMaster>()
-
-// Status badge variants
-const statusVariants: Record<APRStatus, string> = {
-  DRAFT: 'bg-gray-100 text-gray-800',
-  FOR_APPROVAL: 'bg-blue-100 text-blue-800',
-  RETURNED: 'bg-red-100 text-red-800',
-  APPROVED: 'bg-green-100 text-green-800',
-  PARTIALLY_AVAILABLE: 'bg-yellow-100 text-yellow-800',
-  OUT_OF_STOCK: 'bg-orange-100 text-orange-800',
-}
+const columnHelper = createColumnHelper<any>()
 
 interface AdminAPRsTableColumnsProps {
-  onView: (apr: APRMaster) => void
-  onApprove: (apr: APRMaster) => void
-  onReturn: (apr: APRMaster) => void
+  onView: (apr: any) => void
+  onApprove: (apr: any) => void
+  onReturn: (apr: any) => void
 }
 
 export function getAdminAPRsTableColumns({
@@ -46,30 +38,20 @@ export function getAdminAPRsTableColumns({
       header: 'APR Number',
       enableSorting: true,
       cell: (info) => (
-        <span className="font-medium text-blue-600">{info.getValue()}</span>
+        <span
+          className="font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer hover:underline transition-colors"
+          onClick={() => onView(info.row.original)}
+        >
+          {info.getValue() || '—'}
+        </span>
       ),
     }),
 
-    columnHelper.accessor('requestingEntity', {
+    columnHelper.accessor((row) => row.officeName || row.requestingEntity || '', {
       id: 'office',
       header: 'Office / Entity',
       enableSorting: true,
-      cell: (info) => <span className="text-sm">{info.getValue()}</span>,
-    }),
-
-    columnHelper.accessor('requestedBy', {
-      id: 'requestedBy',
-      header: 'Submitted By',
-      enableSorting: true,
-      cell: (info) => (
-        <span className="text-sm">
-          {info.getValue()}
-          <br />
-          <span className="text-xs text-gray-500">
-            {info.row.original.requestedByPosition}
-          </span>
-        </span>
-      ),
+      cell: (info) => <span className="text-sm text-foreground">{info.getValue() || '—'}</span>,
     }),
 
     columnHelper.accessor('totalAmount', {
@@ -77,8 +59,8 @@ export function getAdminAPRsTableColumns({
       header: 'Total Amount',
       enableSorting: true,
       cell: (info) => (
-        <span className="font-medium">
-          ₱{new Intl.NumberFormat('en-PH').format(info.getValue())}
+        <span className="font-semibold text-foreground tabular-nums">
+          ₱{new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(info.getValue() || 0)}
         </span>
       ),
     }),
@@ -87,38 +69,44 @@ export function getAdminAPRsTableColumns({
       id: 'requestDate',
       header: 'Request Date',
       enableSorting: true,
-      cell: (info) =>
-        format(new Date(info.getValue()), 'MMM dd, yyyy'),
+      cell: (info) => {
+        const val = info.getValue()
+        if (!val) return <span className="text-muted-foreground">—</span>
+        try {
+          return <span className="text-muted-foreground">{format(new Date(val), 'MMM dd, yyyy')}</span>
+        } catch {
+          return <span className="text-muted-foreground">{val}</span>
+        }
+      },
     }),
 
     columnHelper.accessor('status', {
       id: 'status',
       header: 'Status',
       enableSorting: true,
-      cell: (info) => (
-        <Badge className={statusVariants[info.getValue()]}>
-          {info.getValue().replace(/_/g, ' ')}
-        </Badge>
-      ),
+      cell: (info) => {
+        return <APRStatusBadge status={info.getValue() || 'Draft'} context="procurement_officer" size="sm" />
+      },
     }),
 
-    columnHelper.accessor('totalItemsCount', {
+    columnHelper.accessor((row) => row.itemCount ?? row.totalItemsCount ?? row.items?.length ?? 0, {
       id: 'items',
       header: 'Items',
       enableSorting: true,
       cell: (info) => (
-        <span className="text-center">{info.getValue()} items</span>
+        <span className="text-center text-muted-foreground tabular-nums">{info.getValue()} items</span>
       ),
     }),
 
-    columnHelper.accessor('status', {
+    columnHelper.accessor('id', {
       id: 'actions',
       header: 'Actions',
       enableSorting: false,
       cell: (info) => {
         const apr = info.row.original
-        const canApprove = apr.status === 'FOR_APPROVAL'
-        const canReturn = apr.status === 'FOR_APPROVAL' || apr.status === 'DRAFT'
+        const status = normalizeAPRStatus(apr.status)
+        const canApprove = status === 'FOR_APPROVAL'
+        const canReturn = status === 'FOR_APPROVAL' || status === 'DRAFT'
 
         return (
           <DropdownMenu>
@@ -138,11 +126,31 @@ export function getAdminAPRsTableColumns({
                 View Details
               </DropdownMenuItem>
 
+              <DropdownMenuItem
+                onClick={async () => {
+                  try {
+                    toast.loading('Generating APR Form No. 002 PDF...', { id: `export-apr-${apr.id}` })
+                    await generateAndDownloadAprDocument({
+                      aprId: apr.id,
+                      format: 'Pdf',
+                      filename: `APR_${apr.aprNumber || apr.id}.pdf`
+                    })
+                    toast.success('APR Form No. 002 PDF downloaded', { id: `export-apr-${apr.id}` })
+                  } catch (err: unknown) {
+                    const msg = err instanceof Error ? err.message : 'Failed to export APR PDF'
+                    toast.error(msg, { id: `export-apr-${apr.id}` })
+                  }
+                }}
+              >
+                <Download className="mr-2 h-4 w-4 text-blue-600 dark:text-blue-400" />
+                Export Form 002 (PDF)
+              </DropdownMenuItem>
+
               {canApprove && (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => onApprove(apr)}>
-                    <Check className="mr-2 h-4 w-4 text-green-600" />
+                    <Check className="mr-2 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                     Approve
                   </DropdownMenuItem>
                 </>
@@ -150,7 +158,7 @@ export function getAdminAPRsTableColumns({
 
               {canReturn && (
                 <DropdownMenuItem onClick={() => onReturn(apr)}>
-                  <RotateCcw className="mr-2 h-4 w-4 text-amber-600" />
+                  <RotateCcw className="mr-2 h-4 w-4 text-amber-600 dark:text-amber-400" />
                   Return for Revision
                 </DropdownMenuItem>
               )}

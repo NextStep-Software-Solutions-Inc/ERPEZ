@@ -1,19 +1,21 @@
-import type { QueryBlueprintFromTemplate, APIResponse, QueryParams } from 'erpez-shared-lib'
+import type { QueryBlueprintFromTemplate, PaginationResponse, QueryParams } from 'erpez-shared-lib'
 import api from '@/services/api'
 
 const endpoint = '/apps' as const
 
 interface GetAPPListParams extends QueryParams {
-  pageNumber?: number
+  page?: number
   pageSize?: number
+  filters?: string
+  sorts?: string
   fiscalYearId?: string
   status?: string
   searchTerm?: string
 }
 
 /**
- * API Response type for APP data from backend
- * Maps to the actual API response structure
+ * API Response type for APP data from backend.
+ * Matches the APPResponse DTO returned by GET /apps.
  */
 export interface AppListResponse {
   id: string
@@ -21,9 +23,19 @@ export interface AppListResponse {
   name: string
   fiscalYearId: string
   fiscalYearName: string
-  officeId: string
-  officeName: string
-  isFinal: string
+  /** Indicative | Final | Updated */
+  appType?: string
+  /** e.g. Batch 1, Batch 2 */
+  batch?: string
+  /** e.g. Q1, Q2 */
+  quarter?: string
+  /** Version number for Updated APPs (1, 2, 3 …) */
+  versionNumber?: number | null
+  /** ISO date string for Updated APP version date */
+  versionDate?: string | null
+  /** Source APP id for Updated APPs */
+  sourceAppId?: string | null
+  isFinal?: boolean | string
   remarks?: string
   description?: string
   status: string
@@ -40,13 +52,6 @@ export interface AppListResponse {
     startDate?: string | null
     endDate?: string | null
   }
-  Office?: {
-    id: string
-    name: string
-    code: string
-    responsibilityCenterCode?: string
-    budgetCostCenter?: string
-  }
   APPItems?: unknown[]
   APPPPMPs?: unknown[]
 }
@@ -59,15 +64,24 @@ export interface AppListResponse {
  */
 export const getAPPListRequest: QueryBlueprintFromTemplate<
   typeof endpoint,
-  APIResponse<AppListResponse[]>, // Response type
-  GetAPPListParams,               // Query parameters
-  readonly unknown[]              // Cache key type (simplified)
+  PaginationResponse<AppListResponse>, // Response type
+  GetAPPListParams,                    // Query parameters
+  readonly unknown[]                   // Cache key type (simplified)
 > = {
   endpoint,
-  key: ({ url, pageNumber = 1, pageSize = 10, fiscalYearId, status, searchTerm }) =>
-    [url, pageNumber, pageSize, fiscalYearId || '', status || '', searchTerm || ''] as const,
+  key: ({ url, queryParams }) =>
+    [
+      url,
+      queryParams?.page ?? 1,
+      queryParams?.pageSize ?? 10,
+      queryParams?.filters || '',
+      queryParams?.sorts || '',
+      queryParams?.fiscalYearId || '',
+      queryParams?.status || '',
+      queryParams?.searchTerm || '',
+    ] as const,
   fetcher: async ({ finalUrl, signal }) => {
-    const response = await api.get<APIResponse<AppListResponse[]>>(finalUrl, { signal })
+    const response = await api.get<PaginationResponse<AppListResponse>>(finalUrl, { signal })
     return response.data
   },
 }

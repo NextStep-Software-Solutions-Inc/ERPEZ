@@ -1,8 +1,6 @@
-import { useEffect } from 'react'
-import { useNavigate } from '@tanstack/react-router'
-import useBiddingScheduleService from '../hooks/useBiddingScheduleService'
 import { BiddingScheduleWorkspace } from '../components/BiddingScheduleWorkspace'
 import { PageContainerDashtail } from '@/components/v2'
+import { useBacResolution } from '../../bac-resolution/handlers/hooks'
 import type { BacResolutionListRoutePath } from '../../bac-resolution/types'
 
 interface BiddingSchedulePageProps {
@@ -16,36 +14,48 @@ export function BiddingSchedulePage({
   bacResolutionId,
   highlightMilestoneKey,
   backTo = '/v2/bac-resolutions',
-  backLabel = 'Back to BAC Resolutions',
+  backLabel,
 }: BiddingSchedulePageProps) {
-  const navigate = useNavigate()
-  const service = useBiddingScheduleService(bacResolutionId)
-  const { bacResolution } = service
+  const { data: resolutionResponse } = useBacResolution({
+    pathParams: { id: bacResolutionId },
+    queryParams: {},
+  })
+  const resolutionNumber =
+    resolutionResponse?.data?.resolutionNumber || 'BAC Resolution'
+  const projectTitle = resolutionResponse?.data?.title?.trim()
 
-  useEffect(() => {
-    if (!bacResolution) {
-      void navigate({ to: backTo, replace: true })
-    }
-  }, [bacResolution, backTo, navigate])
+  const resolvedBackTo =
+    backTo === '/v2/bac-resolutions'
+      ? {
+          to: '/v2/bac-resolutions/$resolutionId' as const,
+          params: { resolutionId: bacResolutionId },
+        }
+      : {
+          to: backTo,
+          search: { selectedResolutionId: bacResolutionId },
+        }
 
-  if (!bacResolution) {
-    return null
-  }
+  const resolvedBackLabel =
+    backLabel || `Back to ${resolutionNumber}`
 
   return (
     <PageContainerDashtail
-      title={`${bacResolution.bacResolutionNumber} — Bidding Schedule`}
-      description="Generate and manage the legally compliant bidding calendar for this procurement project."
+      title={
+        projectTitle
+          ? `${resolutionNumber} — ${projectTitle}`
+          : `${resolutionNumber} — Bidding Schedule`
+      }
+      description="Bidding Schedule — Generate and manage the legally compliant bidding calendar for this procurement project."
       headerVariant="branded"
       mode="simple"
       contentType="default"
-      backTo={backTo}
-      backLabel={backLabel}
+      backTo={resolvedBackTo}
+      backLabel={resolvedBackLabel}
       containerClassName="h-full min-h-0"
       contentClassName="space-y-4"
     >
       <BiddingScheduleWorkspace
-        service={service}
+        bacResolutionId={bacResolutionId}
         highlightMilestoneKey={highlightMilestoneKey}
         bacListRoutePath={backTo}
       />
