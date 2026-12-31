@@ -185,7 +185,7 @@ public class GetPublicProjectDetailQueryHandler(IUnitOfWork unitOfWork)
             .FirstOrDefault(r => !r.IsDeleted && r.Status == BiddingRoundStatus.Active);
         var roundBiddingDoc = activeRound != null
             ? project.BiddingDocuments.FirstOrDefault(d => !d.IsDeleted && d.BiddingRoundId == activeRound.Id)
-            : project.BiddingDocuments.FirstOrDefault(d => !d.IsDeleted);
+            : project.BiddingDocuments.FirstOrDefault(d => !d.IsDeleted && d.BiddingRoundId == null);
 
         var isPubliclyVisible = ERPEZ.Application.Services.BiddingRoundContextValidator.IsPubliclyVisibleForPortal(
             project, activeRound, isCompetitive, allowedFallbackStatuses);

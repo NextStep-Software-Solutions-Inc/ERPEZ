@@ -317,13 +317,11 @@ public class PublicProjectsController(ISender mediator) : ControllerBase
             if (project != null)
             {
                 string[] allowedFallbackStatuses = ["Open", "ClosingSoon", "Published", "ROUTED_TO_PORTAL", "Active", "Posted"];
+                var roundValidator = new ERPEZ.Application.Services.BiddingRoundContextValidator(unitOfWork);
+                var isCompetitive = roundValidator.IsCompetitiveBiddingMode(project.ProcurementMode?.Name);
                 var activeRound = project.BiddingRounds.FirstOrDefault(r => !r.IsDeleted && r.Status == BiddingRoundStatus.Active);
-                var roundBiddingDoc = activeRound != null
-                    ? project.BiddingDocuments.FirstOrDefault(d => !d.IsDeleted && d.BiddingRoundId == activeRound.Id)
-                    : project.BiddingDocuments.FirstOrDefault(d => !d.IsDeleted);
-                var isProjectPublic = roundBiddingDoc is not null
-                    ? roundBiddingDoc.Status == "Posted"
-                    : allowedFallbackStatuses.Contains(project.Status);
+                var isProjectPublic = ERPEZ.Application.Services.BiddingRoundContextValidator.IsPubliclyVisibleForPortal(
+                    project, activeRound, isCompetitive, allowedFallbackStatuses);
 
                 if (isProjectPublic && project.ConsolidatedPRId != null)
                 {

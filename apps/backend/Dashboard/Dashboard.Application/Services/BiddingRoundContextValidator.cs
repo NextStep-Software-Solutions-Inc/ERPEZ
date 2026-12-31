@@ -132,7 +132,7 @@ public class BiddingRoundContextValidator(IUnitOfWork unitOfWork) : IBiddingRoun
 
         var roundBiddingDoc = activeRound != null
             ? project.BiddingDocuments.FirstOrDefault(d => !d.IsDeleted && d.BiddingRoundId == activeRound.Id)
-            : project.BiddingDocuments.FirstOrDefault(d => !d.IsDeleted);
+            : project.BiddingDocuments.FirstOrDefault(d => !d.IsDeleted && d.BiddingRoundId == null);
 
         if (activeRound != null && activeRound.RoundNumber > 1)
         {
