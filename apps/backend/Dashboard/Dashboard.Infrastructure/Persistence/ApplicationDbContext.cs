@@ -320,12 +320,18 @@ public class ApplicationDbContext : DbContext
                 .WithMany(r => r.BiddingDocuments)
                 .HasForeignKey(d => new { d.BiddingRoundId, d.TenantId, d.ProcurementProjectId })
                 .HasPrincipalKey(r => new { r.Id, r.TenantId, r.ProcurementProjectId })
+                .IsRequired(false)
                 .OnDelete(DeleteBehavior.Restrict);
 
             e.HasIndex(d => new { d.TenantId, d.BiddingRoundId })
                 .IsUnique()
-                .HasFilter("\"IsDeleted\" = false")
+                .HasFilter("\"IsDeleted\" = false AND \"BiddingRoundId\" IS NOT NULL")
                 .HasDatabaseName("UX_BiddingDocument_Tenant_Round");
+
+            e.HasIndex(d => new { d.TenantId, d.ProcurementProjectId })
+                .IsUnique()
+                .HasFilter("\"IsDeleted\" = false AND \"BiddingRoundId\" IS NULL")
+                .HasDatabaseName("UX_BiddingDocument_Tenant_Project_NoRound");
 
             e.HasIndex(d => new { d.TenantId, d.ProcurementProjectId, d.BiddingRoundId })
                 .HasDatabaseName("IX_BiddingDocument_Tenant_Project_Round");
