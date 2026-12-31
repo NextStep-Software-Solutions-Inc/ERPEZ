@@ -9100,6 +9100,9 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.Property<Guid?>("BiddingAwardRecommendationId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("BiddingRoundId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -9180,6 +9183,11 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.HasIndex("TenantId", "ResolutionNumber")
                         .IsUnique()
                         .HasFilter("\"IsDeleted\" = false");
+
+                    b.HasIndex("BiddingRoundId", "TenantId", "ProcurementProjectId");
+
+                    b.HasIndex("TenantId", "ProcurementProjectId", "BiddingRoundId")
+                        .HasDatabaseName("IX_BACResolutions_Tenant_Project_Round");
 
                     b.ToTable("BACResolutions", "procurement");
                 });
@@ -9514,6 +9522,9 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.Property<Guid>("BiddingPostQualificationId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("BiddingRoundId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -9569,10 +9580,17 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.HasIndex("TenantId", "BiddingPostQualificationId")
                         .IsUnique();
 
+                    b.HasIndex("TenantId", "BiddingRoundId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_BiddingAwardRecommendations_Tenant_Round")
+                        .HasFilter("\"IsDeleted\" = false");
+
                     b.HasIndex("TenantId", "Id");
 
-                    b.HasIndex("TenantId", "ProcurementProjectId")
-                        .IsUnique();
+                    b.HasIndex("BiddingRoundId", "TenantId", "ProcurementProjectId");
+
+                    b.HasIndex("TenantId", "ProcurementProjectId", "BiddingRoundId")
+                        .HasDatabaseName("IX_BiddingAwardRecommendations_Tenant_Project_Round");
 
                     b.ToTable("BiddingAwardRecommendations", "procurement");
                 });
@@ -9581,6 +9599,9 @@ namespace ERPEZ.Infrastructure.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("BiddingRoundId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAt")
@@ -9628,10 +9649,24 @@ namespace ERPEZ.Infrastructure.Migrations
 
                     b.HasIndex("ProcurementCategoryId");
 
-                    b.HasIndex("ProcurementProjectId")
-                        .IsUnique();
+                    b.HasIndex("ProcurementProjectId");
+
+                    b.HasIndex("TenantId", "BiddingRoundId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_BiddingDocument_Tenant_Round")
+                        .HasFilter("\"IsDeleted\" = false AND \"BiddingRoundId\" IS NOT NULL");
 
                     b.HasIndex("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "ProcurementProjectId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_BiddingDocument_Tenant_Project_NoRound")
+                        .HasFilter("\"IsDeleted\" = false AND \"BiddingRoundId\" IS NULL");
+
+                    b.HasIndex("BiddingRoundId", "TenantId", "ProcurementProjectId");
+
+                    b.HasIndex("TenantId", "ProcurementProjectId", "BiddingRoundId")
+                        .HasDatabaseName("IX_BiddingDocument_Tenant_Project_Round");
 
                     b.ToTable("BiddingDocument", "procurement");
                 });
@@ -9737,6 +9772,9 @@ namespace ERPEZ.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid>("BiddingRoundId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -9793,10 +9831,17 @@ namespace ERPEZ.Infrastructure.Migrations
 
                     b.HasIndex("ProcurementProjectId");
 
+                    b.HasIndex("TenantId", "BiddingRoundId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_BiddingEvaluations_Tenant_Round")
+                        .HasFilter("\"IsDeleted\" = false");
+
                     b.HasIndex("TenantId", "Id");
 
-                    b.HasIndex("TenantId", "ProcurementProjectId")
-                        .IsUnique();
+                    b.HasIndex("BiddingRoundId", "TenantId", "ProcurementProjectId");
+
+                    b.HasIndex("TenantId", "ProcurementProjectId", "BiddingRoundId")
+                        .HasDatabaseName("IX_BiddingEvaluations_Tenant_Project_Round");
 
                     b.ToTable("BiddingEvaluations", "procurement");
                 });
@@ -10025,6 +10070,9 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.Property<int?>("BidSecurityValidityDays")
                         .HasColumnType("integer");
 
+                    b.Property<Guid>("BiddingRoundId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -10083,8 +10131,15 @@ namespace ERPEZ.Infrastructure.Migrations
 
                     b.HasIndex("TenantId", "Id");
 
-                    b.HasIndex("TenantId", "ProcurementProjectId", "SupplierId")
-                        .IsUnique();
+                    b.HasIndex("BiddingRoundId", "TenantId", "ProcurementProjectId");
+
+                    b.HasIndex("TenantId", "BiddingRoundId", "SupplierId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_BiddingSubmissions_Tenant_Round_Supplier")
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.HasIndex("TenantId", "ProcurementProjectId", "BiddingRoundId")
+                        .HasDatabaseName("IX_BiddingSubmissions_Tenant_Project_Round");
 
                     b.ToTable("BiddingSubmissions", "procurement");
                 });
@@ -11092,6 +11147,9 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.Property<DateOnly>("BidDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("BiddingRoundId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("CascadeNote")
                         .HasColumnType("text");
 
@@ -11199,6 +11257,11 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.HasIndex("SupplierId");
 
                     b.HasIndex("TenantId", "Id");
+
+                    b.HasIndex("BiddingRoundId", "TenantId", "ProcurementProjectId");
+
+                    b.HasIndex("TenantId", "ProcurementProjectId", "BiddingRoundId")
+                        .HasDatabaseName("IX_NoticeOfAwards_Tenant_Project_Round");
 
                     b.ToTable("NoticeOfAwards", "procurement");
                 });
@@ -12226,6 +12289,9 @@ namespace ERPEZ.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("BiddingRoundId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("BusinessAddress")
                         .IsRequired()
                         .HasColumnType("text");
@@ -12281,6 +12347,9 @@ namespace ERPEZ.Infrastructure.Migrations
                     b.Property<DateTime>("SubmittedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("TinNumber")
                         .IsRequired()
                         .HasColumnType("text");
@@ -12293,9 +12362,24 @@ namespace ERPEZ.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ProcurementProjectId", "TinNumber")
+                    b.HasIndex("ProcurementProjectId");
+
+                    b.HasIndex("TenantId", "Id");
+
+                    b.HasIndex("BiddingRoundId", "TenantId", "ProcurementProjectId");
+
+                    b.HasIndex("TenantId", "BiddingRoundId", "TinNumber")
                         .IsUnique()
-                        .HasDatabaseName("IX_PublicSupplierApplications_ProjectId_TinNumber");
+                        .HasDatabaseName("UX_PublicSupplierApplications_Tenant_Round_TinNumber")
+                        .HasFilter("\"IsDeleted\" = false AND \"BiddingRoundId\" IS NOT NULL");
+
+                    b.HasIndex("TenantId", "ProcurementProjectId", "BiddingRoundId")
+                        .HasDatabaseName("IX_PublicSupplierApplications_Tenant_Project_Round");
+
+                    b.HasIndex("TenantId", "ProcurementProjectId", "TinNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PublicSupplierApplications_Tenant_Project_TinNumber_NoRound")
+                        .HasFilter("\"IsDeleted\" = false AND \"BiddingRoundId\" IS NULL");
 
                     b.ToTable("PublicSupplierApplications", "procurement");
                 });
@@ -15343,9 +15427,17 @@ namespace ERPEZ.Infrastructure.Migrations
                         .HasPrincipalKey("Id", "TenantId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("ERPEZ.Domain.Entities.Procurement.BiddingRound", "BiddingRound")
+                        .WithMany("BACResolutions")
+                        .HasForeignKey("BiddingRoundId", "TenantId", "ProcurementProjectId")
+                        .HasPrincipalKey("Id", "TenantId", "ProcurementProjectId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("BACCommittee");
 
                     b.Navigation("BiddingAwardRecommendation");
+
+                    b.Navigation("BiddingRound");
 
                     b.Navigation("ProcurementProject");
                 });
@@ -15461,7 +15553,16 @@ namespace ERPEZ.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("ERPEZ.Domain.Entities.Procurement.BiddingRound", "BiddingRound")
+                        .WithMany("BiddingAwardRecommendations")
+                        .HasForeignKey("BiddingRoundId", "TenantId", "ProcurementProjectId")
+                        .HasPrincipalKey("Id", "TenantId", "ProcurementProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.Navigation("BiddingPostQualification");
+
+                    b.Navigation("BiddingRound");
 
                     b.Navigation("ProcurementProject");
 
@@ -15477,10 +15578,18 @@ namespace ERPEZ.Infrastructure.Migrations
                         .IsRequired();
 
                     b.HasOne("ERPEZ.Domain.Entities.Procurement.ProcurementProject", "ProcurementProject")
-                        .WithOne("BiddingDocument")
-                        .HasForeignKey("ERPEZ.Domain.Entities.Procurement.BiddingDocument", "ProcurementProjectId")
+                        .WithMany("BiddingDocuments")
+                        .HasForeignKey("ProcurementProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("ERPEZ.Domain.Entities.Procurement.BiddingRound", "BiddingRound")
+                        .WithMany("BiddingDocuments")
+                        .HasForeignKey("BiddingRoundId", "TenantId", "ProcurementProjectId")
+                        .HasPrincipalKey("Id", "TenantId", "ProcurementProjectId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("BiddingRound");
 
                     b.Navigation("ProcurementCategory");
 
@@ -15521,6 +15630,15 @@ namespace ERPEZ.Infrastructure.Migrations
                         .HasForeignKey("ProcurementProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("ERPEZ.Domain.Entities.Procurement.BiddingRound", "BiddingRound")
+                        .WithMany("BiddingEvaluations")
+                        .HasForeignKey("BiddingRoundId", "TenantId", "ProcurementProjectId")
+                        .HasPrincipalKey("Id", "TenantId", "ProcurementProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("BiddingRound");
 
                     b.Navigation("ProcurementProject");
                 });
@@ -15566,6 +15684,15 @@ namespace ERPEZ.Infrastructure.Migrations
                         .HasForeignKey("SupplierId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("ERPEZ.Domain.Entities.Procurement.BiddingRound", "BiddingRound")
+                        .WithMany("BiddingSubmissions")
+                        .HasForeignKey("BiddingRoundId", "TenantId", "ProcurementProjectId")
+                        .HasPrincipalKey("Id", "TenantId", "ProcurementProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("BiddingRound");
 
                     b.Navigation("ProcurementProject");
 
@@ -15787,7 +15914,15 @@ namespace ERPEZ.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("ERPEZ.Domain.Entities.Procurement.BiddingRound", "BiddingRound")
+                        .WithMany("NoticesOfAward")
+                        .HasForeignKey("BiddingRoundId", "TenantId", "ProcurementProjectId")
+                        .HasPrincipalKey("Id", "TenantId", "ProcurementProjectId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("BACResolution");
+
+                    b.Navigation("BiddingRound");
 
                     b.Navigation("ProcurementProject");
 
@@ -15989,6 +16124,14 @@ namespace ERPEZ.Infrastructure.Migrations
                         .HasForeignKey("ProcurementProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("ERPEZ.Domain.Entities.Procurement.BiddingRound", "BiddingRound")
+                        .WithMany("PublicSupplierApplications")
+                        .HasForeignKey("BiddingRoundId", "TenantId", "ProcurementProjectId")
+                        .HasPrincipalKey("Id", "TenantId", "ProcurementProjectId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("BiddingRound");
 
                     b.Navigation("ProcurementProject");
                 });
@@ -16720,7 +16863,21 @@ namespace ERPEZ.Infrastructure.Migrations
 
             modelBuilder.Entity("ERPEZ.Domain.Entities.Procurement.BiddingRound", b =>
                 {
+                    b.Navigation("BACResolutions");
+
                     b.Navigation("BiddingActivitySchedules");
+
+                    b.Navigation("BiddingAwardRecommendations");
+
+                    b.Navigation("BiddingDocuments");
+
+                    b.Navigation("BiddingEvaluations");
+
+                    b.Navigation("BiddingSubmissions");
+
+                    b.Navigation("NoticesOfAward");
+
+                    b.Navigation("PublicSupplierApplications");
                 });
 
             modelBuilder.Entity("ERPEZ.Domain.Entities.Procurement.BiddingSubmission", b =>
@@ -16804,7 +16961,7 @@ namespace ERPEZ.Infrastructure.Migrations
 
                     b.Navigation("BiddingActivitySchedules");
 
-                    b.Navigation("BiddingDocument");
+                    b.Navigation("BiddingDocuments");
 
                     b.Navigation("BiddingRounds");
 
